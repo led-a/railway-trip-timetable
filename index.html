@@ -3783,6 +3783,7 @@ function buildExportJson() {
             return {
               id: tr.id,
               type: tr.type,
+              ...(tr.generatorTypeId ? { generatorTypeId: tr.generatorTypeId } : {}),
               ...(isTemporary ? {
                 isTemporary: true,
                 temporaryTypeId: configuredType?.id || tr.temporaryTypeId || tr.generatorTypeId || "",
