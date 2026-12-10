@@ -3770,8 +3770,9 @@ function buildExportJson() {
             );
             const firstStopName = typedStops[0] ? cleanStationName(typedStops[0].name) : "";
             const lastStopName = typedStops[typedStops.length - 1] ? cleanStationName(typedStops[typedStops.length - 1].name) : "";
-            const configuredType = tr.generatorTypeId
-              ? appData.trainTypes.find((type) => type.id === tr.generatorTypeId)
+            const configuredTypeId = tr.generatorTypeId || tr.temporaryTypeId;
+            const configuredType = configuredTypeId
+              ? appData.trainTypes.find((type) => type.id === configuredTypeId)
               : null;
             const isTemporary = configuredType
               ? Boolean(configuredType.isTemporary)
