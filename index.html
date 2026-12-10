@@ -4269,7 +4269,7 @@ function renderTrainTypeEditor() {
   const patternList = document.getElementById("stop-pattern-list");
   const isDisabled = !currentType;
 
-  ["type-speed-percent", "type-pass-bonus-sec", "type-vehicle-type", "type-stop-method", "btn-type-all-stop", "btn-type-all-pass", "btn-del-train-type"].forEach((id) => {
+  ["type-speed-percent", "type-pass-bonus-sec", "type-vehicle-type", "type-stop-method", "type-is-temporary", "type-operating-day-rate", "btn-type-all-stop", "btn-type-all-pass", "btn-del-train-type"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.disabled = isDisabled;
   });
@@ -4289,6 +4289,11 @@ function renderTrainTypeEditor() {
   document.getElementById("type-pass-bonus-sec").value = currentType.passBonusSec ?? 0;
   currentType.vehicleType = VEHICLE_TYPE_IDS.has(currentType.vehicleType) ? currentType.vehicleType : inferVehicleTypeForType(currentType.name);
   document.getElementById("type-vehicle-type").value = currentType.vehicleType;
+  currentType.isTemporary = Boolean(currentType.isTemporary);
+  currentType.operatingDayRate = Math.max(0, Math.min(100, Number(currentType.operatingDayRate ?? 10)));
+  document.getElementById("type-is-temporary").checked = currentType.isTemporary;
+  document.getElementById("type-operating-day-rate").value = currentType.operatingDayRate;
+  document.getElementById("type-operating-day-rate").disabled = !currentType.isTemporary;
 
   appData.lines.forEach((line) => {
     const checked = currentType.lineIds.includes(line.id);
@@ -5397,6 +5402,22 @@ document.getElementById("type-vehicle-type").addEventListener("change", (e) => {
   updateJsonPreviewAndSave();
 });
 
+document.getElementById("type-is-temporary").addEventListener("change", (e) => {
+  const currentType = appData.trainTypes[selectedTypeIndex];
+  if (!currentType) return;
+  currentType.isTemporary = Boolean(e.target.checked);
+  renderTrainTypeEditor();
+  renderScheduleSection();
+  updateJsonPreviewAndSave();
+});
+
+document.getElementById("type-operating-day-rate").addEventListener("input", (e) => {
+  const currentType = appData.trainTypes[selectedTypeIndex];
+  if (!currentType) return;
+  currentType.operatingDayRate = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+  updateJsonPreviewAndSave();
+});
+
 document.getElementById("btn-add-train-type").addEventListener("click", () => {
   const name = document.getElementById("new-train-type-name").value.trim();
   if (!name) return;
@@ -5414,6 +5435,8 @@ document.getElementById("btn-add-train-type").addEventListener("click", () => {
     id: "type_" + Date.now(),
     name,
     lineIds: targetLineIds,
+    isTemporary: false,
+    operatingDayRate: 10,
     vehicleType: inferVehicleTypeForType(name),
     speedPercent: isFast ? 94 : 100,
     passBonusSec: isFast ? 20 : 0,
