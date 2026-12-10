@@ -2952,16 +2952,21 @@ function generateRandomTimetable(appendMode = false) {
   });
 
   let totalGenerated = 0;
+  let totalTemporaryGenerated = 0;
+  let totalTemporaryPlanned = 0;
+  let skippedTemporaryCount = 0;
   let skippedOdCount = 0;
   const missingOdTypes = new Set();
   let maxLoopDurationSec = 0;
 
   HOURS_LIST.forEach((hour) => {
-    const sched = activeSchedule[hour] || { total: 0, byType: {} };
+    const sched = activeSchedule[hour] || { total: 0, byType: {}, temporaryMax: 0 };
     const trainPlanTypeIds = [];
+    const regularTrainTypes = targetTrainTypes.filter((tt) => !tt.isTemporary);
+    const temporaryTrainTypes = targetTrainTypes.filter((tt) => Boolean(tt.isTemporary));
 
     if (allocMode === "count") {
-      targetTrainTypes.forEach((tt) => {
+      regularTrainTypes.forEach((tt) => {
         const cnt = Math.max(0, Number(sched.byType?.[tt.id]) || 0);
         for (let k = 0; k < cnt; k++) {
           trainPlanTypeIds.push(tt.id);
@@ -2969,8 +2974,8 @@ function generateRandomTimetable(appendMode = false) {
       });
     } else {
       const totalCnt = Math.max(0, Number(sched.total) || 0);
-      if (totalCnt > 0) {
-        const weightedTypes = targetTrainTypes.map((tt) => ({
+      if (totalCnt > 0 && regularTrainTypes.length > 0) {
+        const weightedTypes = regularTrainTypes.map((tt) => ({
           id: tt.id,
           weight: Math.max(0, Number(sched.byType?.[tt.id]) || 0)
         }));
@@ -2978,13 +2983,33 @@ function generateRandomTimetable(appendMode = false) {
         if (sumWeight > 0) {
           for (let k = 0; k < totalCnt; k++) {
             const picked = pickWeightedItem(weightedTypes, "weight");
-            trainPlanTypeIds.push(picked ? picked.id : targetTrainTypes[0].id);
+            trainPlanTypeIds.push(picked ? picked.id : regularTrainTypes[0].id);
           }
         } else {
           for (let k = 0; k < totalCnt; k++) {
-            trainPlanTypeIds.push(targetTrainTypes[0].id);
+            trainPlanTypeIds.push(regularTrainTypes[0].id);
           }
         }
+      }
+    }
+
+    const temporaryMax = Math.floor(Math.max(0, Number(sched.temporaryMax) || 0));
+    if (temporaryMax > 0) {
+      if (temporaryTrainTypes.length === 0) {
+        skippedTemporaryCount += temporaryMax;
+      } else {
+        let temporaryWeights = temporaryTrainTypes.map((tt) => ({
+          id: tt.id,
+          weight: Math.max(0, Number(sched.byType?.[tt.id]) || 0)
+        }));
+        if (temporaryWeights.every((item) => item.weight <= 0)) {
+          temporaryWeights = temporaryWeights.map((item) => ({ ...item, weight: 1 }));
+        }
+        for (let k = 0; k < temporaryMax; k++) {
+          const picked = pickWeightedItem(temporaryWeights, "weight");
+          trainPlanTypeIds.push(picked?.id || temporaryTrainTypes[0].id);
+        }
+        totalTemporaryPlanned += temporaryMax;
       }
     }
 
@@ -3278,6 +3303,12 @@ function generateRandomTimetable(appendMode = false) {
       const trainObj = {
         id: trainId,
         type: initialTypeObj.name,
+        generatorTypeId: initialTypeObj.id,
+        ...(initialTypeObj.isTemporary ? {
+          isTemporary: true,
+          temporaryTypeId: initialTypeObj.id,
+          temporaryOperatingDayRate: Math.max(0, Math.min(100, Number(initialTypeObj.operatingDayRate ?? 10)))
+        } : {}),
         vehicleType: initialTypeObj.vehicleType || inferVehicleTypeForType(initialTypeObj.name),
         ...(appliedTypeChanges.length > 0 ? { typeChanges: appliedTypeChanges } : {}),
         origin: builtStops[0].name,
@@ -3293,6 +3324,7 @@ function generateRandomTimetable(appendMode = false) {
       generatedTrainsByDir.forEach((list) => {
         list.push(JSON.parse(JSON.stringify(trainObj)));
       });
+      if (initialTypeObj.isTemporary) totalTemporaryGenerated++;
       totalGenerated++;
     });
   });
@@ -3328,6 +3360,13 @@ function generateRandomTimetable(appendMode = false) {
   if (skippedOdCount > 0 && missingOdTypes.size === 0) {
     statusEl.classList.add("status-warn");
     msg += `\n※始発駅・終着駅が駅マスタで見つからない、または同一駅のみだった ${skippedOdCount} 本はスキップされました。`;
+  }
+  if (totalTemporaryPlanned > 0) {
+    msg += `\n臨時列車は時間帯別の最大枠 ${totalTemporaryPlanned} 本から ${totalTemporaryGenerated} 本を生成しました。運転日はゲーム内で種別ごとに年間割合に応じて抽選されます。`;
+  }
+  if (skippedTemporaryCount > 0) {
+    statusEl.classList.add("status-warn");
+    msg += `\n※臨時種別が未登録のため、臨時最大本数 ${skippedTemporaryCount} 本分は生成されませんでした。`;
   }
   statusEl.textContent = msg;
   renderAll();
