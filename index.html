@@ -438,6 +438,9 @@ td input[data-field="name"] {
 /* ==========================================
    スマートフォン・タブレット向けレスポンシブCSS
    ========================================== */
+/* ==========================================
+   スマートフォン・タブレット向けレスポンシブCSS
+   ========================================== */
 @media (max-width: 768px) {
   body {
     padding: 12px 10px;
@@ -475,8 +478,8 @@ td input[data-field="name"] {
     width: 100%;
     justify-content: center;
     text-align: center;
-    min-height: 38px;
-    padding: 7px 8px;
+    min-height: 36px;
+    padding: 6px 8px;
     font-size: 0.78rem;
   }
 
@@ -508,27 +511,31 @@ td input[data-field="name"] {
     min-width: 0;
   }
 
-  /* iOS等の自動ズーム防止 & タップ領域確保 */
+  /* 入力欄・セレクトボックスの文字サイズを見出しやラベルと調和させる */
   input[type="text"],
   input[type="number"],
-  select,
+  select {
+    font-size: 0.85rem;
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+
   textarea {
-    font-size: 16px;
-    min-height: 38px;
+    font-size: 0.78rem;
     padding: 7px 9px;
   }
 
   button {
-    min-height: 38px;
-    padding: 8px 12px;
+    min-height: 36px;
+    padding: 7px 12px;
     font-size: 0.82rem;
   }
 
   .btn-small,
   .btn-danger {
-    min-height: 32px;
-    padding: 5px 9px;
-    font-size: 0.76rem;
+    min-height: 30px;
+    padding: 4px 8px;
+    font-size: 0.75rem;
   }
 
   /* 駅マスタ下の追加フォームのインライン幅リセット */
@@ -567,7 +574,7 @@ td input[data-field="name"] {
 
   table {
     min-width: 560px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
 
   th:first-child,
@@ -589,9 +596,9 @@ td input[data-field="name"] {
   td input[type="text"],
   td input[type="number"],
   td select {
-    font-size: 14px;
-    min-height: 32px;
-    min-width: 64px;
+    font-size: 0.78rem;
+    min-height: 30px;
+    min-width: 60px;
     padding: 4px 6px;
   }
 
@@ -600,8 +607,9 @@ td input[data-field="name"] {
   }
 
   .min-sec-inputs input {
-    width: 48px !important;
-    min-width: 48px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    font-size: 0.78rem;
   }
 
   /* 始発・終着リスト／パターンリスト／参考時間リスト */
@@ -609,11 +617,17 @@ td input[data-field="name"] {
     flex-wrap: wrap;
     gap: 6px;
     padding: 6px 8px;
+    font-size: 0.78rem;
   }
 
   .od-row select {
     flex: 1 1 100%;
     width: 100%;
+  }
+
+  .od-row input {
+    font-size: 0.78rem;
+    min-height: 30px;
   }
 
   /* タブ・ピルボタン */
@@ -627,8 +641,8 @@ td input[data-field="name"] {
   }
 
   .type-pill-btn {
-    padding: 6px 12px;
-    font-size: 0.8rem;
+    padding: 5px 10px;
+    font-size: 0.78rem;
   }
 
   /* 生成済み列車一覧のレイアウト調整 */
@@ -3688,6 +3702,8 @@ function renderPassTimeReferences(line) {
   if (!fromEl || !toEl || !listEl) return;
 
   const activeLineIds = ensureValidPassRefLineIds(line);
+  const activeLineSet = new Set(activeLineIds);
+
   if (linesBox) {
     linesBox.innerHTML = appData.lines
       .map((l) => {
@@ -3754,11 +3770,20 @@ function renderPassTimeReferences(line) {
       if (seenPairIds.has(ref.pairId)) return false;
       seenPairIds.add(ref.pairId);
     }
-    if (!line) return true;
-    if (Array.isArray(ref.lineIds) && ref.lineIds.includes(line.id)) return true;
-    if (ref.lineId === line.id) return true;
-    const path = findPathAcrossLines(ref.fromStation, ref.toStation, ref.lineIds || []);
-    return path.some((st) => st.lineId === line.id);
+    const refLineIds = Array.isArray(ref.lineIds) && ref.lineIds.length > 0
+      ? ref.lineIds
+      : (ref.lineId ? [ref.lineId] : []);
+    const resolvedLineIds = refLineIds.length > 0
+      ? refLineIds
+      : Array.from(
+          new Set(
+            findPathAcrossLines(ref.fromStation, ref.toStation, [])
+              .map((st) => st.lineId)
+              .filter(Boolean)
+          )
+        );
+    if (resolvedLineIds.length === 0) return false;
+    return resolvedLineIds.every((id) => activeLineSet.has(id));
   });
 
   listEl.innerHTML = refs.length
