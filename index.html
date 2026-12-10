@@ -683,6 +683,189 @@ td input[data-field="name"] {
   .train-item-top > div button {
     flex: 1;
   }
+
+  /* 3番の時間設定は、スマホでは横スクロール表ではなく入力カードにする */
+  .timing-card {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .timing-card .tab-switch-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .timing-card .tab-switch-btn {
+    min-width: 0;
+    padding: 8px 5px;
+    font-size: 0.76rem;
+    line-height: 1.35;
+  }
+
+  #timing-tab-segments .table-wrap,
+  #timing-tab-stations .table-wrap {
+    width: 100%;
+    max-width: 100%;
+    max-height: none !important;
+    overflow: visible;
+    border: 0;
+    background: transparent !important;
+  }
+
+  #timing-tab-segments table,
+  #timing-tab-stations table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    table-layout: fixed;
+    font-size: 0.82rem;
+  }
+
+  #timing-tab-segments thead,
+  #timing-tab-stations thead {
+    display: none;
+  }
+
+  #timing-tab-segments tbody,
+  #timing-tab-stations tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  #timing-tab-segments tbody tr,
+  #timing-tab-stations tbody tr {
+    display: grid;
+    min-width: 0;
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(40, 32, 20, 0.05);
+  }
+
+  #timing-tab-segments tbody tr {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+    gap: 4px 8px;
+  }
+
+  #timing-tab-stations tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  #timing-tab-segments td,
+  #timing-tab-stations td {
+    display: block;
+    min-width: 0;
+    padding: 5px 3px;
+    border: 0;
+    position: static !important;
+    left: auto !important;
+    z-index: auto !important;
+    overflow-wrap: anywhere;
+    background: transparent !important;
+  }
+
+  #timing-tab-segments td:first-child,
+  #timing-tab-stations td:first-child {
+    grid-column: 1 / -1;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--panel-bg);
+    font-size: 0.9rem;
+  }
+
+  #timing-tab-segments td:not(:first-child)::before,
+  #timing-tab-stations td:not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 5px;
+    color: var(--text-sub);
+    font-size: 0.7rem;
+    font-weight: bold;
+    line-height: 1.3;
+  }
+
+  #timing-tab-segments .min-sec-inputs {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    width: 100%;
+    gap: 4px;
+  }
+
+  #timing-tab-segments .min-sec-inputs input {
+    flex: 1 1 0;
+    width: 60px !important;
+    min-width: 0 !important;
+    max-width: 76px;
+    min-height: 42px;
+    padding: 6px 3px !important;
+    text-align: center;
+    font-size: 16px !important;
+    touch-action: manipulation;
+  }
+
+  #timing-tab-segments .min-sec-inputs span {
+    flex: 0 0 auto;
+    font-size: 0.72rem;
+  }
+
+  #timing-tab-stations td input {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    max-width: 100%;
+    min-height: 42px;
+    padding: 6px 4px;
+    font-size: 16px !important;
+    touch-action: manipulation;
+  }
+
+  /* 参考通過時間の出発・到着・分数も押しやすい縦並びにする */
+  #timing-tab-segments .sub-box > .form-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  #timing-tab-segments .sub-box > .form-row > label {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    font-size: 0.76rem;
+  }
+
+  #timing-tab-segments .sub-box > .form-row select,
+  #timing-tab-segments #pass-ref-minutes {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    min-height: 42px;
+    font-size: 16px !important;
+  }
+
+  #timing-tab-segments #btn-add-pass-reference {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 42px;
+  }
+
+  /* iPhone Safariの自動ズームとタップ判定を避け、入力欄を確実にフォーカス可能にする */
+  .timing-card input,
+  .timing-card select {
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
+  }
 }
 
 @media (max-width: 420px) {
@@ -912,7 +1095,7 @@ td input[data-field="name"] {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card timing-card">
       <h2>
         <span>3. 駅間所要時間・通過時時間・停車時間設定</span>
         <button type="button" id="btn-auto-calc-segments" class="btn-secondary btn-small">距離・速度から一括自動計算</button>
@@ -3591,9 +3774,9 @@ function renderTimingEditor() {
 
       const tr = document.createElement("tr");
       tr.innerHTML = `
-        <td style="font-weight:bold;">${cleanStationName(stA.name)} ↔ ${cleanStationName(stB.name)}${isWrap ? ' <span class="badge-through">環状接続</span>' : ""}</td>
-        <td style="color:var(--text-sub);">${distDiff}</td>
-        <td>
+        <td data-label="駅間" style="font-weight:bold;">${cleanStationName(stA.name)} ↔ ${cleanStationName(stB.name)}${isWrap ? ' <span class="badge-through">環状接続</span>' : ""}</td>
+        <td data-label="距離" style="color:var(--text-sub);">${distDiff}</td>
+        <td data-label="基本時間（各停）">
           <div class="min-sec-inputs">
             <input type="number" min="0" max="59" value="${bMin}" data-seg-a="${stA.name}" data-seg-b="${stB.name}" data-seg-kind="base" data-seg-unit="min">
             <span>分</span>
@@ -3614,10 +3797,10 @@ function renderTimingEditor() {
     const stInfo = appData.stationTimings[norm] || { dwellSec: "", platformsDown: "", platformsUp: "" };
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td style="font-weight:bold;">${cleanName}</td>
-      <td><input type="number" min="5" max="900" value="${stInfo.dwellSec || ""}" placeholder="標準" data-st-time="${norm}" data-st-field="dwellSec"></td>
-      <td><input type="text" value="${stInfo.platformsDown || ""}" placeholder="例: 1,2" data-st-time="${norm}" data-st-field="platformsDown"></td>
-      <td><input type="text" value="${stInfo.platformsUp || ""}" placeholder="例: 3,4" data-st-time="${norm}" data-st-field="platformsUp"></td>
+      <td data-label="駅名" style="font-weight:bold;">${cleanName}</td>
+      <td data-label="標準停車（秒）"><input type="number" min="5" max="900" value="${stInfo.dwellSec || ""}" placeholder="標準" data-st-time="${norm}" data-st-field="dwellSec"></td>
+      <td data-label="下り・外回り番線"><input type="text" value="${stInfo.platformsDown || ""}" placeholder="例: 1,2" data-st-time="${norm}" data-st-field="platformsDown"></td>
+      <td data-label="上り・内回り番線"><input type="text" value="${stInfo.platformsUp || ""}" placeholder="例: 3,4" data-st-time="${norm}" data-st-field="platformsUp"></td>
     `;
     stBody.appendChild(tr);
   });
