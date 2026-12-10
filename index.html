@@ -432,16 +432,18 @@ td input[data-field="name"] {
 }
 @media (max-width: 1020px) {
   .grid-2, .grid-equal, .od-split-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 /* ==========================================
    スマートフォン・タブレット向けレスポンシブCSS
    ========================================== */
-/* ==========================================
-   スマートフォン・タブレット向けレスポンシブCSS
-   ========================================== */
 @media (max-width: 768px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     padding: 12px 10px;
     font-size: 14px;
@@ -483,7 +485,13 @@ td input[data-field="name"] {
     font-size: 0.78rem;
   }
 
-  /* カード・サブボックス余白調整 */
+  /* カード・サブボックスの横幅はみ出し防止 */
+  .card,
+  .sub-box {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .card {
     padding: 12px 10px;
     margin-bottom: 12px;
@@ -511,18 +519,26 @@ td input[data-field="name"] {
     min-width: 0;
   }
 
-  /* 入力欄・セレクトボックスの文字サイズを見出しやラベルと調和させる */
+  /* 入力欄・selectの文字サイズ調整 */
   input[type="text"],
-  input[type="number"],
-  select {
+  input[type="number"] {
     font-size: 0.85rem;
     min-height: 36px;
     padding: 6px 8px;
+    max-width: 100%;
+  }
+
+  select {
+    font-size: 0.8rem;
+    min-height: 34px;
+    padding: 5px 8px;
+    max-width: 100%;
   }
 
   textarea {
     font-size: 0.78rem;
     padding: 7px 9px;
+    max-width: 100%;
   }
 
   button {
@@ -557,18 +573,21 @@ td input[data-field="name"] {
 
   /* STATION_INFO_MAP 自動生成の2列グリッドを1列化 */
   #station-info-map-box > div[style*="grid-template-columns"] {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
 
   /* 方面別駅名ラベルグリッドを1列化 */
   .dir-station-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     max-height: 260px;
   }
 
   /* テーブルの横スクロール最適化＆1列目固定 */
   .table-wrap {
+    width: 100%;
+    max-width: 100%;
     max-height: 380px;
+    overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -594,12 +613,18 @@ td input[data-field="name"] {
   }
 
   td input[type="text"],
-  td input[type="number"],
-  td select {
+  td input[type="number"] {
     font-size: 0.78rem;
     min-height: 30px;
     min-width: 60px;
     padding: 4px 6px;
+  }
+
+  td select {
+    font-size: 0.75rem;
+    min-height: 28px;
+    min-width: 60px;
+    padding: 3px 5px;
   }
 
   .min-sec-inputs {
@@ -623,9 +648,6 @@ td input[data-field="name"] {
   .od-row select {
     flex: 1 1 100%;
     width: 100%;
-  }
-
-  .od-row input {
     font-size: 0.78rem;
     min-height: 30px;
   }
@@ -1717,6 +1739,46 @@ function getCurrentHourlySchedule() {
 // ==========================================
 // UIオプション・保存＆復元ヘルパー
 // ==========================================
+function detectSavedGenerationTargets() {
+  const isValidKey = (key) => {
+    if (!key) return false;
+    const parts = String(key).split("|").filter(Boolean);
+    return parts.length > 0 && parts.every((val) => {
+      const [lIdx, dIdx] = val.split(":").map(Number);
+      return Boolean(appData.lines[lIdx]?.directions?.[dIdx]);
+    });
+  };
+
+  if (Array.isArray(appData.uiOptions?.generationTargets) && appData.uiOptions.generationTargets.length > 0) {
+    const valid = appData.uiOptions.generationTargets.filter((val) => isValidKey(val));
+    if (valid.length > 0) return valid;
+  }
+
+  if (appData.hourlyScheduleByRouteSet && typeof appData.hourlyScheduleByRouteSet === "object") {
+    for (const [key, sched] of Object.entries(appData.hourlyScheduleByRouteSet)) {
+      if (!isValidKey(key) || !sched || typeof sched !== "object") continue;
+      const hasData = HOURS_LIST.some((hr) => {
+        const row = sched[hr] || sched[String(hr)];
+        if (!row) return false;
+        if (Number(row.total) > 0) return true;
+        return Object.values(row.byType || {}).some((v) => Number(v) > 0);
+      });
+      if (hasData) return key.split("|");
+    }
+  }
+
+  for (const tt of appData.trainTypes || []) {
+    if (!tt.routeSetStopPatterns || typeof tt.routeSetStopPatterns !== "object") continue;
+    for (const [key, patterns] of Object.entries(tt.routeSetStopPatterns)) {
+      if (isValidKey(key) && Array.isArray(patterns) && patterns.length > 0) {
+        return key.split("|");
+      }
+    }
+  }
+
+  return null;
+}
+
 function captureUiOptionsFromDom() {
   if (!appData.uiOptions) appData.uiOptions = {};
   appData.uiOptions = {
@@ -1737,7 +1799,8 @@ function captureUiOptionsFromDom() {
     overtakeBuffer: Number(document.getElementById("gen-overtake-buffer")?.value ?? 60),
     typeAllocMode: document.getElementById("gen-type-alloc-mode")?.value || "count",
     trainSuffix: document.getElementById("gen-train-suffix")?.value || "M",
-    trainStartNum: Number(document.getElementById("gen-train-start-num")?.value || 701)
+    trainStartNum: Number(document.getElementById("gen-train-start-num")?.value || 701),
+    generationTargets: selectedGenerationTargets()
   };
   return appData.uiOptions;
 }
@@ -1775,9 +1838,10 @@ function applyUiOptionsToDom(opts) {
 
 function buildGeneratorConfigSnapshot() {
   const uiOptions = captureUiOptionsFromDom();
+  const activeSchedule = getCurrentHourlySchedule();
   const normalizedHourly = {};
   HOURS_LIST.forEach((hr) => {
-    const raw = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
+    const raw = activeSchedule?.[hr] || appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
     if (raw) {
       normalizedHourly[hr] = {
         total: Math.max(0, Number(raw.total) || 0),
@@ -1815,22 +1879,26 @@ function restoreGeneratorConfig(cfg) {
     restored = true;
   }
   if (Array.isArray(cfg.trainTypes) && cfg.trainTypes.length > 0) {
-    appData.trainTypes = cfg.trainTypes.map((tt) => ({
-      id: tt.id || ("type_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
-      name: tt.name || "普通",
-      lineIds: Array.isArray(tt.lineIds) ? [...tt.lineIds] : [],
-      vehicleType: VEHICLE_TYPE_IDS.has(tt.vehicleType) ? tt.vehicleType : inferVehicleTypeForType(tt.name || "普通"),
-      speedPercent: Number(tt.speedPercent) || 100,
-      passBonusSec: Number(tt.passBonusSec) || 0,
-      stationRules: JSON.parse(JSON.stringify(tt.stationRules || {})),
-      stopMethod: tt.stopMethod === "patterns" ? "patterns" : "rules",
-      stopPatterns: JSON.parse(JSON.stringify(tt.stopPatterns || [])),
-      routeSetStopPatterns: JSON.parse(JSON.stringify(tt.routeSetStopPatterns || {})),
-      originStations: Array.isArray(tt.originStations) ? JSON.parse(JSON.stringify(tt.originStations)) : [],
-      destinationStations: Array.isArray(tt.destinationStations) ? JSON.parse(JSON.stringify(tt.destinationStations)) : [],
-      directionOd: JSON.parse(JSON.stringify(tt.directionOd || {})),
-      routeSetOd: JSON.parse(JSON.stringify(tt.routeSetOd || {}))
-    }));
+    const validLineIds = new Set(appData.lines.map((l) => l.id));
+    appData.trainTypes = cfg.trainTypes.map((tt) => {
+      const filteredLineIds = Array.isArray(tt.lineIds) ? tt.lineIds.filter((id) => validLineIds.has(id)) : [];
+      return {
+        id: tt.id || ("type_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+        name: tt.name || "普通",
+        lineIds: filteredLineIds.length > 0 ? filteredLineIds : (appData.lines[0] ? [appData.lines[0].id] : []),
+        vehicleType: VEHICLE_TYPE_IDS.has(tt.vehicleType) ? tt.vehicleType : inferVehicleTypeForType(tt.name || "普通"),
+        speedPercent: Number(tt.speedPercent) || 100,
+        passBonusSec: Number(tt.passBonusSec) || 0,
+        stationRules: JSON.parse(JSON.stringify(tt.stationRules || {})),
+        stopMethod: tt.stopMethod === "patterns" ? "patterns" : "rules",
+        stopPatterns: JSON.parse(JSON.stringify(tt.stopPatterns || [])),
+        routeSetStopPatterns: JSON.parse(JSON.stringify(tt.routeSetStopPatterns || {})),
+        originStations: Array.isArray(tt.originStations) ? JSON.parse(JSON.stringify(tt.originStations)) : [],
+        destinationStations: Array.isArray(tt.destinationStations) ? JSON.parse(JSON.stringify(tt.destinationStations)) : [],
+        directionOd: JSON.parse(JSON.stringify(tt.directionOd || {})),
+        routeSetOd: JSON.parse(JSON.stringify(tt.routeSetOd || {}))
+      };
+    });
     restored = true;
   }
   if (Array.isArray(cfg.typeChangeCandidates)) {
@@ -1877,9 +1945,26 @@ function restoreGeneratorConfig(cfg) {
     restored = true;
   }
 
+  const detectedTargets = detectSavedGenerationTargets();
+  if (detectedTargets) {
+    appData.uiOptions.generationTargets = detectedTargets;
+    const [firstLineIdx, firstDirIdx] = detectedTargets[0].split(":").map(Number);
+    if (appData.lines[firstLineIdx]) {
+      selectedLineIndex = firstLineIdx;
+      selectedDirIndex = appData.lines[firstLineIdx].directions?.[firstDirIdx] ? firstDirIdx : 0;
+    }
+    const targetLineIds = detectedTargets
+      .map((val) => appData.lines[Number(val.split(":")[0])]?.id)
+      .filter(Boolean);
+    if (targetLineIds.length > 0) {
+      selectedTypeLineIds = Array.from(new Set(targetLineIds));
+    }
+  } else {
+    selectedTypeLineIds = appData.lines[0] ? [appData.lines[0].id] : [];
+  }
+
   selectedTypeIndex = 0;
   selectedOdTypeIndex = 0;
-  selectedTypeLineIds = appData.lines[0] ? [appData.lines[0].id] : [];
   return restored;
 }
 
@@ -1928,6 +2013,12 @@ function loadFromLocalStorage() {
     selectedOdTypeIndex = Math.min(Math.max(0, Number(parsed.selectedOdTypeIndex) || 0), Math.max(0, appData.trainTypes.length - 1));
     selectedTypeLineIds = Array.isArray(parsed.selectedTypeLineIds) ? parsed.selectedTypeLineIds : [appData.lines[selectedLineIndex].id];
     ensureValidSelectedTypeLineIds();
+
+    const detectedTargets = detectSavedGenerationTargets();
+    if (detectedTargets) {
+      appData.uiOptions.generationTargets = detectedTargets;
+    }
+
     applyUiOptionsToDom(appData.uiOptions);
     return true;
   } catch (e) {
@@ -4070,8 +4161,16 @@ function renderTypeChangeCandidates() {
 }
 
 function selectedGenerationTargets() {
-  const checked = Array.from(document.querySelectorAll("#gen-target-dirs input[type='checkbox']:checked")).map(c => c.value);
-  return checked.length ? checked : [`${selectedLineIndex}:${selectedDirIndex}`];
+  const checkboxes = document.querySelectorAll("#gen-target-dirs input[type='checkbox']");
+  if (checkboxes.length > 0) {
+    const checked = Array.from(checkboxes).filter((c) => c.checked).map((c) => c.value);
+    return checked.length ? checked : [`${selectedLineIndex}:${selectedDirIndex}`];
+  }
+  const savedTargets = detectSavedGenerationTargets();
+  if (savedTargets && savedTargets.length > 0) {
+    return savedTargets;
+  }
+  return [`${selectedLineIndex}:${selectedDirIndex}`];
 }
 
 function routeSetKey(targets) { return targets.slice().sort().join("|"); }
@@ -4095,10 +4194,19 @@ function selectedRouteStations() {
 function getRouteSetStopPatterns(type) {
   const key = routeSetKey(selectedGenerationTargets());
   type.routeSetStopPatterns ||= {};
-  if (!type.routeSetStopPatterns[key]) {
-    type.routeSetStopPatterns[key] = key === `${selectedLineIndex}:${selectedDirIndex}` ? JSON.parse(JSON.stringify(type.stopPatterns || [])) : [];
+  if (!Array.isArray(type.routeSetStopPatterns[key])) {
+    if (Array.isArray(type.stopPatterns) && type.stopPatterns.length > 0) {
+      type.routeSetStopPatterns[key] = JSON.parse(JSON.stringify(type.stopPatterns));
+    } else {
+      const existingNonEmpty = Object.values(type.routeSetStopPatterns).find(
+        (arr) => Array.isArray(arr) && arr.length > 0
+      );
+      type.routeSetStopPatterns[key] = existingNonEmpty
+        ? JSON.parse(JSON.stringify(existingNonEmpty))
+        : [];
+    }
   }
-  if (key === `${selectedLineIndex}:${selectedDirIndex}`) type.stopPatterns = type.routeSetStopPatterns[key];
+  type.stopPatterns = type.routeSetStopPatterns[key];
   return type.routeSetStopPatterns[key];
 }
 
@@ -4157,8 +4265,11 @@ function syncOppositeOd(type) {
 
 function renderScheduleSection() {
   const genDirsBox = document.getElementById("gen-target-dirs");
+  const existingCheckboxes = genDirsBox.querySelectorAll("input[type='checkbox']");
   const prevChecked = new Set(
-    Array.from(genDirsBox.querySelectorAll("input[type='checkbox']:checked")).map((c) => c.value)
+    existingCheckboxes.length > 0
+      ? Array.from(existingCheckboxes).filter((c) => c.checked).map((c) => c.value)
+      : (detectSavedGenerationTargets() || [])
   );
   genDirsBox.innerHTML = "";
   appData.lines.forEach((line, lIdx) => {
@@ -5214,6 +5325,10 @@ document.getElementById("od-type-tabs").addEventListener("click", (e) => {
 });
 
 document.getElementById("gen-target-dirs").addEventListener("change", () => {
+  if (appData.uiOptions) {
+    appData.uiOptions.generationTargets = selectedGenerationTargets();
+  }
+  renderTrainTypeEditor();
   renderScheduleSection();
   updateJsonPreviewAndSave();
 });
@@ -5601,13 +5716,13 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
         });
 
         // JSON内に保存された生成設定（_generatorConfig）があれば復元
+        selectedLineIndex = 0;
+        selectedDirIndex = 0;
         const savedCfg = loaded._generatorConfig || loaded.generatorConfig;
         const hasRestoredCfg = restoreGeneratorConfig(savedCfg);
 
         ensureAllLinesSegmentTimings(false);
         recalculatePassReferences();
-        selectedLineIndex = 0;
-        selectedDirIndex = 0;
         const statusEl = document.getElementById("generate-status");
         statusEl.classList.remove("status-warn");
         if (hasRestoredCfg) {
