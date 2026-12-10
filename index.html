@@ -4630,13 +4630,14 @@ function renderScheduleSection() {
   const activeSchedule = getCurrentHourlySchedule();
 
   const typeColsHtml = visibleTypes
-    .map(({ tt }) => `<th style="min-width:85px;">${tt.name}${allocMode === "count" ? " (本)" : " (割合)"}</th>`)
+    .map(({ tt }) => `<th style="min-width:85px;">${tt.name}${tt.isTemporary ? " (臨時配分)" : (allocMode === "count" ? " (本)" : " (割合)")}</th>`)
     .join("");
 
   thead.innerHTML = `
     <tr>
       <th style="width:74px;">時間帯</th>
-      ${allocMode === "ratio" ? `<th style="width:86px;">合計本数</th>` : `<th style="width:78px;">合計(自動)</th>`}
+      ${allocMode === "ratio" ? `<th style="width:86px;">通常合計本数</th>` : `<th style="width:78px;">通常合計(自動)</th>`}
+      <th style="width:96px;">臨時最大本数</th>
       ${typeColsHtml}
     </tr>
   `;
@@ -4644,12 +4645,13 @@ function renderScheduleSection() {
   tbody.innerHTML = "";
   HOURS_LIST.forEach((hour) => {
     if (!activeSchedule[hour]) {
-      activeSchedule[hour] = { total: 0, byType: {} };
+      activeSchedule[hour] = { total: 0, byType: {}, temporaryMax: 0 };
     }
     const sched = activeSchedule[hour];
+    if (sched.temporaryMax === undefined) sched.temporaryMax = 0;
     let sumCount = 0;
     visibleTypes.forEach(({ tt }) => {
-      sumCount += Math.max(0, Number(sched.byType[tt.id]) || 0);
+      if (!tt.isTemporary) sumCount += Math.max(0, Number(sched.byType[tt.id]) || 0);
     });
 
     const typeInputsHtml = visibleTypes
@@ -4667,6 +4669,7 @@ function renderScheduleSection() {
           ? `<td><input type="number" min="0" value="${sched.total ?? 0}" data-hr="${hour}" data-hr-total="1"></td>`
           : `<td style="font-weight:bold;color:var(--accent-dark);">${sumCount} 本</td>`
       }
+      <td><input type="number" min="0" max="99" step="1" value="${sched.temporaryMax ?? 0}" data-hr="${hour}" data-hr-temporary-max="1" title="臨時列車の運転日に追加する最大本数"></td>
       ${typeInputsHtml}
     `;
     tbody.appendChild(tr);
@@ -5816,16 +5819,18 @@ document.getElementById("hourly-schedule-body").addEventListener("input", (e) =>
   if (Number.isNaN(hr)) return;
   const activeSchedule = getCurrentHourlySchedule();
   if (!activeSchedule[hr]) {
-    activeSchedule[hr] = { total: 0, byType: {} };
+    activeSchedule[hr] = { total: 0, byType: {}, temporaryMax: 0 };
   }
   if (e.target.dataset.hrTotal) {
     activeSchedule[hr].total = Math.max(0, Number(e.target.value) || 0);
+  } else if (e.target.dataset.hrTemporaryMax) {
+    activeSchedule[hr].temporaryMax = Math.floor(Math.max(0, Number(e.target.value) || 0));
   } else if (e.target.dataset.hrType) {
     activeSchedule[hr].byType[e.target.dataset.hrType] = Math.max(0, Number(e.target.value) || 0);
     if (document.getElementById("gen-type-alloc-mode").value === "count") {
       let sum = 0;
       getTrainTypesForLineIds(getSelectedGenerationLineIds()).forEach(({ tt }) => {
-        sum += Math.max(0, Number(activeSchedule[hr].byType[tt.id]) || 0);
+        if (!tt.isTemporary) sum += Math.max(0, Number(activeSchedule[hr].byType[tt.id]) || 0);
       });
       const totalCell = e.target.closest("tr")?.children[1];
       if (totalCell) {
@@ -5837,7 +5842,7 @@ document.getElementById("hourly-schedule-body").addEventListener("input", (e) =>
 });
 
 document.getElementById("btn-fill-sample-schedule").addEventListener("click", () => {
-  const visibleTypes = getTrainTypesForLineIds(getSelectedGenerationLineIds());
+  const visibleTypes = getTrainTypesForLineIds(getSelectedGenerationLineIds()).filter(({ tt }) => !tt.isTemporary);
   const localType = visibleTypes[0]?.tt;
   const rapidType = visibleTypes[1]?.tt;
   const activeSchedule = getCurrentHourlySchedule();
@@ -5862,7 +5867,8 @@ document.getElementById("btn-fill-sample-schedule").addEventListener("click", ()
     if (rapidType) byType[rapidType.id] = rapidCnt;
     activeSchedule[hr] = {
       total: localCnt + rapidCnt,
-      byType
+      byType,
+      temporaryMax: Math.max(0, Number(activeSchedule[hr]?.temporaryMax) || 0)
     };
   });
   renderScheduleSection();
@@ -5872,7 +5878,7 @@ document.getElementById("btn-fill-sample-schedule").addEventListener("click", ()
 document.getElementById("btn-clear-schedule").addEventListener("click", () => {
   const activeSchedule = getCurrentHourlySchedule();
   HOURS_LIST.forEach((hr) => {
-    activeSchedule[hr] = { total: 0, byType: {} };
+    activeSchedule[hr] = { total: 0, byType: {}, temporaryMax: 0 };
   });
   renderScheduleSection();
   updateJsonPreviewAndSave();
