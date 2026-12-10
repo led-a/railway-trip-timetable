@@ -1298,7 +1298,17 @@ td input[data-field="name"] {
           <select id="type-vehicle-type"><option value="commuter">通勤型</option><option value="regional">近郊型</option><option value="limited_express">特急型</option><option value="shinkansen">新幹線型</option><option value="sightseeing">観光型</option><option value="sleeper">寝台型</option></select>
         </div>
       </div>
-      <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">車両タイプで乗車中の体力消耗・疲労の増え方が変わります。観光型は新しい駅に着いたときの満足度が少し上がります。種別変更後は変更先の車両タイプに切り替わります。</p>
+            <div class="form-row" style="align-items:center;gap:12px;margin-top:2px;margin-bottom:8px;">
+        <label style="display:inline-flex;align-items:center;gap:7px;color:var(--text-main);cursor:pointer;">
+          <input type="checkbox" id="type-is-temporary"> 臨時列車として扱う
+        </label>
+        <div class="form-group" style="max-width:190px;">
+          <label for="type-operating-day-rate">年間運転日割合（%）</label>
+          <input type="number" id="type-operating-day-rate" min="0" max="100" step="1" value="10" disabled>
+        </div>
+      </div>
+      <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">臨時列車はゲーム内の年間365日から指定割合に応じて運転日をランダム抽選します。臨時最大本数は、下の時間帯別テーブルで設定します。</p>
+<p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">車両タイプで乗車中の体力消耗・疲労の増え方が変わります。観光型は新しい駅に着いたときの満足度が少し上がります。種別変更後は変更先の車両タイプに切り替わります。</p>
 
       <div class="form-group" style="margin-bottom:8px;">
         <label>この種別が走行・停車判定する路線（直通設定の個別調整）</label>
@@ -1972,8 +1982,8 @@ function getCurrentHourlySchedule() {
     HOURS_LIST.forEach((hr) => {
       const legacy = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
       cloned[hr] = legacy
-        ? { total: Math.max(0, Number(legacy.total) || 0), byType: JSON.parse(JSON.stringify(legacy.byType || {})) }
-        : { total: 0, byType: {} };
+        ? { total: Math.max(0, Number(legacy.total) || 0), byType: JSON.parse(JSON.stringify(legacy.byType || {})), temporaryMax: Math.max(0, Number(legacy.temporaryMax) || 0) }
+        : { total: 0, byType: {}, temporaryMax: 0 };
     });
     appData.hourlyScheduleByRouteSet[key] = cloned;
   }
@@ -2089,7 +2099,8 @@ function buildGeneratorConfigSnapshot() {
     if (raw) {
       normalizedHourly[hr] = {
         total: Math.max(0, Number(raw.total) || 0),
-        byType: JSON.parse(JSON.stringify(raw.byType || {}))
+        byType: JSON.parse(JSON.stringify(raw.byType || {})),
+        temporaryMax: Math.max(0, Number(raw.temporaryMax) || 0)
       };
     }
   });
@@ -2133,6 +2144,8 @@ function restoreGeneratorConfig(cfg) {
         vehicleType: VEHICLE_TYPE_IDS.has(tt.vehicleType) ? tt.vehicleType : inferVehicleTypeForType(tt.name || "普通"),
         speedPercent: Number(tt.speedPercent) || 100,
         passBonusSec: Number(tt.passBonusSec) || 0,
+        isTemporary: Boolean(tt.isTemporary),
+        operatingDayRate: Math.max(0, Math.min(100, Number(tt.operatingDayRate ?? 10))),
         stationRules: JSON.parse(JSON.stringify(tt.stationRules || {})),
         stopMethod: tt.stopMethod === "patterns" ? "patterns" : "rules",
         stopPatterns: JSON.parse(JSON.stringify(tt.stopPatterns || [])),
@@ -2156,9 +2169,10 @@ function restoreGeneratorConfig(cfg) {
       nextSched[hr] = raw
         ? {
             total: Math.max(0, Number(raw.total) || 0),
-            byType: JSON.parse(JSON.stringify(raw.byType || {}))
+            byType: JSON.parse(JSON.stringify(raw.byType || {})),
+            temporaryMax: Math.max(0, Number(raw.temporaryMax) || 0)
           }
-        : { total: 0, byType: {} };
+        : { total: 0, byType: {}, temporaryMax: 0 };
     });
     appData.hourlySchedule = nextSched;
     restored = true;
