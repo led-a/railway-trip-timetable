@@ -211,6 +211,9 @@ td input[type="text"], td input[type="number"], td select {
   padding: 4px 5px;
   font-size: 0.76rem;
 }
+td input[data-field="name"] {
+  min-width: 108px;
+}
 .chk-cell {
   text-align: center;
 }
@@ -767,10 +770,10 @@ td input[type="text"], td input[type="number"], td select {
       </h2>
       <p style="font-size:0.75rem;color:var(--text-sub);margin-bottom:8px;">※直通運転する複数路線を作る場合は、それぞれの路線を追加して駅マスタを登録してください（接続駅名を一致させると自動で繋がります）。</p>
       <div class="table-wrap">
-        <table>
+        <table style="min-width:860px;">
           <thead>
             <tr>
-              <th>駅名</th>
+              <th style="min-width:120px;">駅名</th>
               <th style="width:56px;">累計km</th>
               <th style="width:56px;">最高速度</th>
               <th style="width:142px;">次駅への車窓</th>
@@ -779,6 +782,7 @@ td input[type="text"], td input[type="number"], td select {
               <th style="width:102px;">駅周辺の風景</th>
               <th style="width:42px;text-align:center;">電化</th>
               <th style="width:52px;text-align:center;">トンネル駅</th>
+              <th style="width:52px;text-align:center;">ホテル</th>
               <th style="width:38px;"></th>
             </tr>
           </thead>
@@ -786,7 +790,7 @@ td input[type="text"], td input[type="number"], td select {
         </table>
       </div>
       <div class="form-row" style="margin-top:8px;">
-        <input type="text" id="add-st-name" placeholder="駅名" style="width:76px;">
+        <input type="text" id="add-st-name" placeholder="駅名" style="width:120px;">
         <input type="number" step="0.1" id="add-st-dist" placeholder="累計km" style="width:62px;">
         <input type="number" id="add-st-speed" placeholder="最高速度" value="100" style="width:62px;">
         <select id="add-st-scenery" style="width:185px;">
@@ -835,6 +839,9 @@ td input[type="text"], td input[type="number"], td select {
         </label>
         <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.74rem;">
           <input type="checkbox" id="add-st-tunnel"> トンネル駅
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.74rem;">
+          <input type="checkbox" id="add-st-hotel"> 周辺ホテル
         </label>
         <button type="button" id="btn-add-station">追加</button>
       </div>
@@ -929,8 +936,12 @@ td input[type="text"], td input[type="number"], td select {
           </table>
         </div>
         <div class="sub-box" style="margin-top:10px;">
-          <strong>区間の参考通過時間</strong>
-          <p style="font-size:0.73rem;color:var(--text-sub);margin:4px 0 8px;">選んだ2駅間の所要時間を登録すると、途中の各駅間に基本時間の比率で配分します。複数の参考時間が重なる区間は平均します。</p>
+          <strong>区間の参考通過時間（路線またぎ対応）</strong>
+          <p style="font-size:0.73rem;color:var(--text-sub);margin:4px 0 8px;">選んだ2駅間の所要時間を登録すると、途中の各駅間に基本時間の比率で配分します（異なる路線をまたぐ区間も登録可／複数の参考時間が重なる区間は平均します）。</p>
+          <div style="margin-bottom:8px;">
+            <span style="font-size:0.74rem;color:var(--text-sub);font-weight:bold;display:block;margin-bottom:4px;">対象路線（他路線をまたぐ場合は複数チェック）</span>
+            <div id="pass-ref-lines" class="through-checks"></div>
+          </div>
           <div class="form-row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <label>出発 <select id="pass-ref-from"></select></label>
             <label>到着 <select id="pass-ref-to"></select></label>
@@ -1508,30 +1519,30 @@ const PRESET_STATION_INFO_DICT = {
 };
 
 const TOKAIDO_STATIONS = [
-  { name: "東京", distance: 0.0, maxSpeed: 90, scenery: "urban", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false },
-  { name: "新橋", distance: 1.9, maxSpeed: 100, scenery: "urban", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false },
-  { name: "品川", distance: 6.8, maxSpeed: 110, scenery: "bay_industrial", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false },
-  { name: "川崎", distance: 18.2, maxSpeed: 110, scenery: "mid_urban", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false },
-  { name: "横浜", distance: 28.8, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "urban", electrified: true, stationInTunnel: false },
-  { name: "戸塚", distance: 40.9, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "大船", distance: 46.5, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "藤沢", distance: 51.1, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "辻堂", distance: 54.8, maxSpeed: 110, scenery: "suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "茅ケ崎", distance: 58.6, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "平塚", distance: 63.8, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "大磯", distance: 67.8, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "二宮", distance: 73.1, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "国府津", distance: 77.7, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "鴨宮", distance: 80.8, maxSpeed: 100, scenery: "suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "小田原", distance: 83.9, maxSpeed: 95, scenery: "coastal", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "早川", distance: 86.0, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "根府川", distance: 90.4, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "真鶴", distance: 95.8, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "湯河原", distance: 99.1, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "熱海", distance: 104.6, maxSpeed: 100, scenery: "mountain", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "函南", distance: 114.5, maxSpeed: 110, scenery: "rural", stationAroundOnly: true, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false },
-  { name: "三島", distance: 120.7, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false },
-  { name: "沼津", distance: 126.2, maxSpeed: 100, scenery: "mid_urban", stationAroundOnly: false, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false }
+  { name: "東京", distance: 0.0, maxSpeed: 90, scenery: "urban", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "新橋", distance: 1.9, maxSpeed: 100, scenery: "urban", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "品川", distance: 6.8, maxSpeed: 110, scenery: "bay_industrial", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "川崎", distance: 18.2, maxSpeed: 110, scenery: "mid_urban", stationAroundOnly: false, stationAroundScenery: "urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "横浜", distance: 28.8, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "戸塚", distance: 40.9, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "大船", distance: 46.5, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "藤沢", distance: 51.1, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "辻堂", distance: 54.8, maxSpeed: 110, scenery: "suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "茅ケ崎", distance: 58.6, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "平塚", distance: 63.8, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "大磯", distance: 67.8, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "二宮", distance: 73.1, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "国府津", distance: 77.7, maxSpeed: 110, scenery: "rural_suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "鴨宮", distance: 80.8, maxSpeed: 100, scenery: "suburban", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "小田原", distance: 83.9, maxSpeed: 95, scenery: "coastal", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "早川", distance: 86.0, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "根府川", distance: 90.4, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "真鶴", distance: 95.8, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "湯河原", distance: 99.1, maxSpeed: 95, scenery: "coastal", stationAroundOnly: false, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "熱海", distance: 104.6, maxSpeed: 100, scenery: "mountain", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "函南", distance: 114.5, maxSpeed: 110, scenery: "rural", stationAroundOnly: true, stationAroundScenery: "suburban", electrified: true, stationInTunnel: false, hasHotel: false },
+  { name: "三島", distance: 120.7, maxSpeed: 110, scenery: "suburban", stationAroundOnly: true, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true },
+  { name: "沼津", distance: 126.2, maxSpeed: 100, scenery: "mid_urban", stationAroundOnly: false, stationAroundScenery: "mid_urban", electrified: true, stationInTunnel: false, hasHotel: true }
 ];
 
 const HOURS_LIST = Array.from({ length: 21 }, (_, i) => i + 4);
@@ -1641,6 +1652,7 @@ let selectedTypeIndex = 0;
 let selectedOdTypeIndex = 0;
 let selectedTypeLineIds = ["line_tokaido"];
 let activeTimingTab = "segments";
+let selectedPassRefLineIds = [];
 
 function ensureValidSelectedTypeLineIds() {
   const validIds = new Set(appData.lines.map((l) => l.id));
@@ -2334,7 +2346,8 @@ function recalculateStopsDistances(rawStops, primaryLine, targetLines = []) {
       ...(resolvedTunnelRatio !== null ? { tunnelRatio: resolvedTunnelRatio } : {}),
       stationAroundOnly: Boolean(master ? master.stationAroundOnly : fallback.stationAroundOnly),
       stationAroundScenery: (master ? master.stationAroundScenery : fallback.stationAroundScenery) || "mid_urban",
-      stationInTunnel: Boolean(master ? master.stationInTunnel : fallback.stationInTunnel)
+      stationInTunnel: Boolean(master ? master.stationInTunnel : fallback.stationInTunnel),
+      hasHotel: Boolean(master ? master.hasHotel : fallback.hasHotel)
     };
     if (resolvedTunnelRatio === null) {
       delete resultStop.tunnelRatio;
@@ -2882,6 +2895,7 @@ function generateRandomTimetable(appendMode = false) {
           stationAroundOnly: Boolean(st.stationAroundOnly),
           stationAroundScenery: st.stationAroundScenery || "mid_urban",
           stationInTunnel: Boolean(st.stationInTunnel),
+          hasHotel: Boolean(st.hasHotel),
           type: dec.typeName,
           vehicleType: dec.typeObj.vehicleType || inferVehicleTypeForType(dec.typeName),
           ...(dec.arrivalTypeName !== dec.typeName ? { arrivalType: dec.arrivalTypeName } : {})
@@ -3328,7 +3342,8 @@ function buildExportJson() {
           stationAroundOnly: Boolean(st.stationAroundOnly),
           stationAroundScenery: st.stationAroundScenery || "mid_urban",
           electrified: st.electrified !== false,
-          stationInTunnel: Boolean(st.stationInTunnel)
+          stationInTunnel: Boolean(st.stationInTunnel),
+          hasHotel: Boolean(st.hasHotel)
         };
       }),
       directions: line.directions.map((dir) => {
@@ -3543,51 +3558,296 @@ function normalizeDirectionTrainAssignments(line) {
   });
 }
 
+function ensureValidPassRefLineIds(currentLine) {
+  const validIds = new Set(appData.lines.map((l) => l.id));
+  selectedPassRefLineIds = (selectedPassRefLineIds || []).filter((id) => validIds.has(id));
+  if (selectedPassRefLineIds.length === 0) {
+    if (currentLine && validIds.has(currentLine.id)) {
+      selectedPassRefLineIds = [currentLine.id];
+    } else if (appData.lines[0]) {
+      selectedPassRefLineIds = [appData.lines[0].id];
+    }
+  }
+  return selectedPassRefLineIds;
+}
+
+function findPathAcrossLines(fromStation, toStation, preferredLineIds = []) {
+  const fromNorm = normalizeStationName(fromStation);
+  const toNorm = normalizeStationName(toStation);
+  if (!fromNorm || !toNorm || fromNorm === toNorm) return [];
+
+  const searchInLines = (lines) => {
+    if (!Array.isArray(lines) || lines.length === 0) return [];
+    const nodes = [];
+    const nodeIndexByKey = new Map();
+    const nodesByNormName = new Map();
+
+    lines.forEach((line) => {
+      (line.stations || []).forEach((st, stIdx) => {
+        const key = `${line.id}::${stIdx}`;
+        const norm = normalizeStationName(st.name);
+        const idx = nodes.length;
+        nodes.push({ key, line, st, stIdx, norm });
+        nodeIndexByKey.set(key, idx);
+        if (!nodesByNormName.has(norm)) nodesByNormName.set(norm, []);
+        nodesByNormName.get(norm).push(idx);
+      });
+    });
+
+    const adj = Array.from({ length: nodes.length }, () => []);
+    const addEdge = (u, v, cost) => {
+      adj[u].push({ to: v, cost });
+      adj[v].push({ to: u, cost });
+    };
+
+    lines.forEach((line) => {
+      const len = (line.stations || []).length;
+      for (let i = 0; i < len - 1; i++) {
+        const u = nodeIndexByKey.get(`${line.id}::${i}`);
+        const v = nodeIndexByKey.get(`${line.id}::${i + 1}`);
+        if (u !== undefined && v !== undefined) addEdge(u, v, 1);
+      }
+      if (line.circular && len >= 3) {
+        const u = nodeIndexByKey.get(`${line.id}::${len - 1}`);
+        const v = nodeIndexByKey.get(`${line.id}::0`);
+        if (u !== undefined && v !== undefined) addEdge(u, v, 1);
+      }
+    });
+
+    nodesByNormName.forEach((sameNodes) => {
+      for (let i = 0; i < sameNodes.length; i++) {
+        for (let j = i + 1; j < sameNodes.length; j++) {
+          addEdge(sameNodes[i], sameNodes[j], 0.01);
+        }
+      }
+    });
+
+    const startNodes = nodesByNormName.get(fromNorm) || [];
+    if (startNodes.length === 0) return [];
+
+    const dist = new Array(nodes.length).fill(Infinity);
+    const prev = new Array(nodes.length).fill(-1);
+    const visited = new Array(nodes.length).fill(false);
+
+    startNodes.forEach((idx) => {
+      dist[idx] = 0;
+    });
+
+    while (true) {
+      let u = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < nodes.length; i++) {
+        if (!visited[i] && dist[i] < bestDist) {
+          bestDist = dist[i];
+          u = i;
+        }
+      }
+      if (u === -1) break;
+      if (nodes[u].norm === toNorm) {
+        const path = [];
+        let cur = u;
+        while (cur !== -1) {
+          const n = nodes[cur];
+          path.push({
+            ...n.st,
+            name: cleanStationName(n.st.name),
+            lineId: n.line.id,
+            lineName: n.line.name
+          });
+          cur = prev[cur];
+        }
+        return path.reverse();
+      }
+      visited[u] = true;
+      for (const edge of adj[u]) {
+        const nd = dist[u] + edge.cost;
+        if (nd < dist[edge.to]) {
+          dist[edge.to] = nd;
+          prev[edge.to] = u;
+        }
+      }
+    }
+    return [];
+  };
+
+  if (preferredLineIds.length > 0) {
+    const preferredSet = new Set(preferredLineIds);
+    const preferredLines = appData.lines.filter((l) => preferredSet.has(l.id));
+    const preferredPath = searchInLines(preferredLines);
+    if (preferredPath.length >= 2) return preferredPath;
+  }
+
+  return searchInLines(appData.lines);
+}
+
 function renderPassTimeReferences(line) {
+  const linesBox = document.getElementById("pass-ref-lines");
   const fromEl = document.getElementById("pass-ref-from");
   const toEl = document.getElementById("pass-ref-to");
   const listEl = document.getElementById("pass-reference-list");
   if (!fromEl || !toEl || !listEl) return;
-  const order = directionStationsFor(line, selectedDirIndex);
+
+  const activeLineIds = ensureValidPassRefLineIds(line);
+  if (linesBox) {
+    linesBox.innerHTML = appData.lines
+      .map((l) => {
+        const checked = activeLineIds.includes(l.id) ? "checked" : "";
+        return `<label><input type="checkbox" value="${l.id}" ${checked}> ${l.name}</label>`;
+      })
+      .join("");
+  }
+
+  const orderedStations = [];
+  const seenNorm = new Set();
+  const stationLinesMap = new Map();
+
+  appData.lines.forEach((l) => {
+    if (!activeLineIds.includes(l.id)) return;
+    (l.stations || []).forEach((st) => {
+      const norm = normalizeStationName(st.name);
+      if (!stationLinesMap.has(norm)) stationLinesMap.set(norm, []);
+      if (!stationLinesMap.get(norm).includes(l.name)) {
+        stationLinesMap.get(norm).push(l.name);
+      }
+    });
+  });
+
+  const baseStations =
+    activeLineIds.length === 1 && line && activeLineIds[0] === line.id
+      ? directionStationsFor(line, selectedDirIndex)
+      : getConnectedStations(activeLineIds);
+
+  baseStations.forEach((st) => {
+    const name = cleanStationName(st.name);
+    const norm = normalizeStationName(name);
+    if (!name || seenNorm.has(norm)) return;
+    seenNorm.add(norm);
+    orderedStations.push(name);
+  });
+
   const previousFrom = fromEl.value;
   const previousTo = toEl.value;
-  const options = order.map(st => `<option value="${cleanStationName(st.name)}">${cleanStationName(st.name)}</option>`).join("");
+  const isMultiLine = activeLineIds.length > 1;
+
+  const options = orderedStations
+    .map((name) => {
+      const norm = normalizeStationName(name);
+      const lineNames = stationLinesMap.get(norm) || [];
+      const suffix = isMultiLine && lineNames.length > 0 ? `（${lineNames.join(" / ")}）` : "";
+      return `<option value="${name}">${name}${suffix}</option>`;
+    })
+    .join("");
+
   fromEl.innerHTML = options;
   toEl.innerHTML = options;
-  if (order.length > 1) { fromEl.value = order.some(st => cleanStationName(st.name) === previousFrom) ? previousFrom : cleanStationName(order[0].name); toEl.value = order.some(st => cleanStationName(st.name) === previousTo) ? previousTo : cleanStationName(order[order.length - 1].name); }
-  const refs = (appData.passTimeReferences || []).filter(ref => ref.lineId === line?.id && ref.directionId === line?.directions?.[selectedDirIndex]?.id);
-  listEl.innerHTML = refs.length ? refs.map(ref => `<div class="od-row"><span style="flex:1">${ref.fromStation} → ${ref.toStation}　${(ref.totalSec / 60).toFixed(1)}分</span><button type="button" class="btn-danger" data-del-pass-ref="${ref.id}">削除</button></div>`).join("") : `<span style="font-size:.72rem;color:var(--text-sub);">登録した参考時間はありません。</span>`;
+
+  if (orderedStations.length > 1) {
+    fromEl.value = orderedStations.includes(previousFrom) ? previousFrom : orderedStations[0];
+    toEl.value = orderedStations.includes(previousTo)
+      ? previousTo
+      : orderedStations[orderedStations.length - 1];
+  }
+
+  const seenPairIds = new Set();
+  const refs = (appData.passTimeReferences || []).filter((ref) => {
+    if (ref.pairId) {
+      if (seenPairIds.has(ref.pairId)) return false;
+      seenPairIds.add(ref.pairId);
+    }
+    if (!line) return true;
+    if (Array.isArray(ref.lineIds) && ref.lineIds.includes(line.id)) return true;
+    if (ref.lineId === line.id) return true;
+    const path = findPathAcrossLines(ref.fromStation, ref.toStation, ref.lineIds || []);
+    return path.some((st) => st.lineId === line.id);
+  });
+
+  listEl.innerHTML = refs.length
+    ? refs
+        .map((ref) => {
+          const routeLineNames = Array.isArray(ref.lineIds) && ref.lineIds.length > 1
+            ? ` <span class="badge-through">${ref.lineIds
+                .map((id) => appData.lines.find((l) => l.id === id)?.name)
+                .filter(Boolean)
+                .join(" → ")}</span>`
+            : "";
+          return `<div class="od-row"><span style="flex:1">${ref.fromStation} → ${ref.toStation}${routeLineNames} ${(ref.totalSec / 60).toFixed(1)}分</span><button type="button" class="btn-danger" data-del-pass-ref="${ref.id}">削除</button></div>`;
+        })
+        .join("")
+    : `<span style="font-size:.72rem;color:var(--text-sub);">登録した参考時間はありません。</span>`;
 }
 
 function recalculatePassReferences() {
   appData.segmentTimings ||= {};
-  Object.values(appData.segmentTimings).forEach(entry => { if (entry.passSecSource === "reference") { entry.passSec = null; entry.passSecSource = null; } });
+  Object.values(appData.segmentTimings).forEach((entry) => {
+    if (entry.passSecSource === "reference") {
+      entry.passSec = null;
+      entry.passSecSource = null;
+    }
+  });
+
   const estimates = new Map();
-  (appData.passTimeReferences || []).forEach(ref => {
-    const line = appData.lines.find(item => item.id === ref.lineId);
-    const dirIndex = line?.directions?.findIndex(dir => dir.id === ref.directionId) ?? -1;
-    if (!line || dirIndex < 0) return;
-    const order = directionStationsFor(line, dirIndex);
-    const fromIdx = order.findIndex(st => normalizeStationName(st.name) === normalizeStationName(ref.fromStation));
-    const toIdx = order.findIndex(st => normalizeStationName(st.name) === normalizeStationName(ref.toStation));
-    if (fromIdx < 0 || toIdx <= fromIdx) return;
-    const segments = order.slice(fromIdx, toIdx + 1).slice(0, -1).map((st, i) => [st, order[fromIdx + i + 1]]);
-    const weights = segments.map(([a,b]) => Number(getSegmentTimingEntry(a.name,b.name)?.baseSec) || calcDefaultBaseSecFromMaster(a,b));
-    const weightSum = weights.reduce((sum,n) => sum + n, 0) || segments.length;
+  const seenPairIds = new Set();
+
+  (appData.passTimeReferences || []).forEach((ref) => {
+    if (ref.pairId) {
+      if (seenPairIds.has(ref.pairId)) return;
+      seenPairIds.add(ref.pairId);
+    }
+
+    const preferredIds = Array.isArray(ref.lineIds) && ref.lineIds.length > 0
+      ? ref.lineIds
+      : (ref.lineId ? [ref.lineId] : []);
+
+    let path = findPathAcrossLines(ref.fromStation, ref.toStation, preferredIds);
+    if (path.length < 2 && ref.lineId) {
+      const line = appData.lines.find((item) => item.id === ref.lineId);
+      const dirIndex = line?.directions?.findIndex((dir) => dir.id === ref.directionId) ?? -1;
+      if (line && dirIndex >= 0) {
+        const order = directionStationsFor(line, dirIndex);
+        const fromIdx = order.findIndex((st) => normalizeStationName(st.name) === normalizeStationName(ref.fromStation));
+        const toIdx = order.findIndex((st) => normalizeStationName(st.name) === normalizeStationName(ref.toStation));
+        if (fromIdx >= 0 && toIdx > fromIdx) {
+          path = order.slice(fromIdx, toIdx + 1);
+        }
+      }
+    }
+
+    if (path.length < 2) return;
+
+    const segments = [];
+    for (let i = 0; i < path.length - 1; i++) {
+      if (normalizeStationName(path[i].name) !== normalizeStationName(path[i + 1].name)) {
+        segments.push([path[i], path[i + 1]]);
+      }
+    }
+    if (segments.length === 0) return;
+
+    const weights = segments.map(
+      ([a, b]) => Number(getSegmentTimingEntry(a.name, b.name)?.baseSec) || calcDefaultBaseSecFromMaster(a, b)
+    );
+    const weightSum = weights.reduce((sum, n) => sum + n, 0) || segments.length;
+
     let used = 0;
-    segments.forEach(([a,b],i) => {
-      const seconds = i === segments.length - 1 ? Math.max(10, Number(ref.totalSec) - used) : Math.max(10, Math.round(Number(ref.totalSec) * weights[i] / weightSum));
+    segments.forEach(([a, b], i) => {
+      const seconds =
+        i === segments.length - 1
+          ? Math.max(10, Number(ref.totalSec) - used)
+          : Math.max(10, Math.round((Number(ref.totalSec) * weights[i]) / weightSum));
       used += seconds;
-      const key = makeSegmentKey(a.name,b.name);
+      const key = makeSegmentKey(a.name, b.name);
       if (!estimates.has(key)) estimates.set(key, []);
       estimates.get(key).push(seconds);
     });
   });
-  estimates.forEach((values,key) => {
+
+  estimates.forEach((values, key) => {
     const [aName, bName] = key.split("<->");
     const entry = getSegmentTimingEntry(aName, bName) || {};
     if (entry.passSec == null || entry.passSecSource === "reference") {
-      setSegmentTimingEntry(aName, bName, { passSec: Math.round(values.reduce((sum,n) => sum+n, 0) / values.length), passSecSource: "reference" });
+      setSegmentTimingEntry(aName, bName, {
+        passSec: Math.round(values.reduce((sum, n) => sum + n, 0) / values.length),
+        passSecSource: "reference"
+      });
     }
   });
 }
@@ -4099,6 +4359,7 @@ function renderAll() {
         <td><select data-field="stationAroundScenery" data-idx="${idx}" ${st.stationAroundOnly ? "" : "disabled"}>${aroundOptsHtml}</select></td>
         <td class="chk-cell"><input type="checkbox" data-field="electrified" data-idx="${idx}" ${st.electrified !== false ? "checked" : ""}></td>
         <td class="chk-cell"><input type="checkbox" data-field="stationInTunnel" data-idx="${idx}" ${st.stationInTunnel ? "checked" : ""}></td>
+        <td class="chk-cell"><input type="checkbox" data-field="hasHotel" data-idx="${idx}" ${st.hasHotel ? "checked" : ""}></td>
         <td><button type="button" class="btn-danger" data-del-st="${idx}">削除</button></td>
       `;
       stationMasterFragment.appendChild(tr);
@@ -4225,7 +4486,10 @@ document.getElementById("select-line").addEventListener("change", (e) => {
   selectedLineIndex = Number(e.target.value);
   selectedDirIndex = 0;
   const line = appData.lines[selectedLineIndex];
-  if (line) selectedTypeLineIds = [line.id];
+  if (line) {
+    selectedTypeLineIds = [line.id];
+    selectedPassRefLineIds = [line.id];
+  }
   renderAll();
 });
 
@@ -4490,7 +4754,7 @@ document.getElementById("station-master-body").addEventListener("change", (e) =>
     } else {
       delete currentLine.stations[idx].tunnelRatio;
     }
-  } else if (field === "stationInTunnel" || field === "electrified" || field === "stationAroundOnly") {
+  } else if (field === "stationInTunnel" || field === "electrified" || field === "stationAroundOnly" || field === "hasHotel") {
     currentLine.stations[idx][field] = e.target.checked;
   } else if (field) {
     currentLine.stations[idx][field] = e.target.value;
@@ -4536,6 +4800,7 @@ document.getElementById("btn-add-station").addEventListener("click", () => {
   const stationAroundScenery = document.getElementById("add-st-around-scenery").value;
   const electrified = document.getElementById("add-st-elec").checked;
   const stationInTunnel = document.getElementById("add-st-tunnel").checked;
+  const hasHotel = document.getElementById("add-st-hotel").checked;
   if (!currentLine || !name) return;
   currentLine.stations.push({
     name,
@@ -4546,7 +4811,8 @@ document.getElementById("btn-add-station").addEventListener("click", () => {
     stationAroundOnly,
     stationAroundScenery,
     electrified,
-    stationInTunnel
+    stationInTunnel,
+    hasHotel
   });
   document.getElementById("add-st-name").value = "";
   document.getElementById("add-st-dist").value = "";
@@ -4554,6 +4820,7 @@ document.getElementById("btn-add-station").addEventListener("click", () => {
   document.getElementById("add-st-tunnel-ratio").disabled = true;
   document.getElementById("add-st-around-only").checked = false;
   document.getElementById("add-st-tunnel").checked = false;
+  document.getElementById("add-st-hotel").checked = false;
   ensureSegmentTimingsForLine(currentLine, false);
   syncAllDirectionLabelsIfAuto();
   renderAll();
@@ -4618,21 +4885,50 @@ document.getElementById("segment-timing-body").addEventListener("change", (e) =>
   updateJsonPreviewAndSave();
 });
 
+document.getElementById("pass-ref-lines")?.addEventListener("change", (e) => {
+  const checked = Array.from(
+    document.querySelectorAll("#pass-ref-lines input[type='checkbox']:checked")
+  ).map((cb) => cb.value);
+  if (checked.length === 0) {
+    e.target.checked = true;
+    return;
+  }
+  selectedPassRefLineIds = checked;
+  renderPassTimeReferences(appData.lines[selectedLineIndex]);
+});
+
 document.getElementById("btn-add-pass-reference").addEventListener("click", () => {
   const line = appData.lines[selectedLineIndex];
   const dir = line?.directions?.[selectedDirIndex];
   const fromStation = document.getElementById("pass-ref-from").value;
   const toStation = document.getElementById("pass-ref-to").value;
   const totalSec = Math.round(Number(document.getElementById("pass-ref-minutes").value) * 60);
-  const order = directionStationsFor(line, selectedDirIndex);
-  if (!line || !dir || !fromStation || !toStation || !Number.isFinite(totalSec) || totalSec < 10 || order.findIndex(st => cleanStationName(st.name) === fromStation) >= order.findIndex(st => cleanStationName(st.name) === toStation)) {
-    alert("出発駅より後にある到着駅と、10秒以上の所要時間を選んでください。"); return;
+
+  if (!fromStation || !toStation || normalizeStationName(fromStation) === normalizeStationName(toStation) || !Number.isFinite(totalSec) || totalSec < 10) {
+    alert("異なる出発駅・到着駅と、10秒以上の所要時間を選んでください。");
+    return;
   }
+
+  const activeLineIds = ensureValidPassRefLineIds(line);
+  const path = findPathAcrossLines(fromStation, toStation, activeLineIds);
+  if (path.length < 2) {
+    alert("選択した出発駅と到着駅を結ぶ経路が見つかりません。接続駅の駅名が両路線で一致しているか確認してください。");
+    return;
+  }
+
+  const routeLineIds = Array.from(new Set(path.map((st) => st.lineId).filter(Boolean)));
   appData.passTimeReferences ||= [];
-  const pairId = "pass_ref_pair_" + Date.now() + "_" + Math.random().toString(36).slice(2,6);
-  appData.passTimeReferences.push({ id: pairId + "_a", pairId, lineId: line.id, directionId: dir.id, fromStation, toStation, totalSec });
-  const opposite = line.directions.find(other => other.id !== dir.id);
-  if (opposite) appData.passTimeReferences.push({ id: pairId + "_b", pairId, lineId: line.id, directionId: opposite.id, fromStation: toStation, toStation: fromStation, totalSec });
+  const refId = "pass_ref_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+  appData.passTimeReferences.push({
+    id: refId,
+    lineId: line?.id || routeLineIds[0] || "",
+    directionId: dir?.id || "",
+    lineIds: routeLineIds,
+    fromStation,
+    toStation,
+    totalSec
+  });
+
   recalculatePassReferences();
   renderTimingEditor();
   updateJsonPreviewAndSave();
@@ -4641,8 +4937,10 @@ document.getElementById("btn-add-pass-reference").addEventListener("click", () =
 document.getElementById("pass-reference-list").addEventListener("click", (e) => {
   const id = e.target.dataset.delPassRef;
   if (!id) return;
-  const removed = (appData.passTimeReferences || []).find(ref => ref.id === id);
-  appData.passTimeReferences = (appData.passTimeReferences || []).filter(ref => removed?.pairId ? ref.pairId !== removed.pairId : ref.id !== id);
+  const removed = (appData.passTimeReferences || []).find((ref) => ref.id === id);
+  appData.passTimeReferences = (appData.passTimeReferences || []).filter((ref) =>
+    removed?.pairId ? ref.pairId !== removed.pairId : ref.id !== id
+  );
   recalculatePassReferences();
   renderTimingEditor();
   updateJsonPreviewAndSave();
@@ -5139,6 +5437,7 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
             line.stations.forEach((st) => {
               const cleanName = cleanStationName(st.name);
               const norm = normalizeStationName(cleanName);
+              const hotelFlag = Boolean(st.hasHotel === true || st.hashotel === true);
               if (cleanName && !stationMap.has(norm)) {
                 stationMap.set(norm, {
                   name: cleanName,
@@ -5151,9 +5450,23 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
                   stationAroundOnly: Boolean(st.stationAroundOnly),
                   stationAroundScenery: st.stationAroundScenery || "mid_urban",
                   electrified: st.electrified !== undefined ? Boolean(st.electrified) : (line.electrified !== false),
-                  stationInTunnel: Boolean(st.stationInTunnel)
+                  stationInTunnel: Boolean(st.stationInTunnel),
+                  hasHotel: hotelFlag
                 });
+              } else if (cleanName && hotelFlag) {
+                stationMap.get(norm).hasHotel = true;
               }
+            });
+            // 駅マスタ側が null/未設定で、列車停車駅(stops)側に true がある場合も補完
+            (line.directions || []).forEach((dir) => {
+              (dir.trains || []).forEach((tr) => {
+                (tr.stops || []).forEach((st) => {
+                  const norm = normalizeStationName(cleanStationName(st.name));
+                  if (stationMap.has(norm) && (st.hasHotel === true || st.hashotel === true)) {
+                    stationMap.get(norm).hasHotel = true;
+                  }
+                });
+              });
             });
           } else {
             (line.directions || []).forEach((dir) => {
@@ -5162,6 +5475,7 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
                   const cleanName = cleanStationName(st.name);
                   const norm = normalizeStationName(cleanName);
                   const belongsToThisLine = !st.lineName || st.lineName === line.name;
+                  const hotelFlag = Boolean(st.hasHotel === true || st.hashotel === true);
                   if (cleanName && belongsToThisLine && !stationMap.has(norm)) {
                     stationMap.set(norm, {
                       name: cleanName,
@@ -5174,8 +5488,11 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
                       stationAroundOnly: Boolean(st.stationAroundOnly),
                       stationAroundScenery: st.stationAroundScenery || "mid_urban",
                       electrified: st.electrified !== undefined ? Boolean(st.electrified) : (line.electrified !== false),
-                      stationInTunnel: Boolean(st.stationInTunnel)
+                      stationInTunnel: Boolean(st.stationInTunnel),
+                      hasHotel: hotelFlag
                     });
+                  } else if (cleanName && belongsToThisLine && hotelFlag) {
+                    stationMap.get(norm).hasHotel = true;
                   }
                 });
               });
@@ -5263,9 +5580,9 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
         const hasRestoredCfg = restoreGeneratorConfig(savedCfg);
 
         ensureAllLinesSegmentTimings(false);
+        recalculatePassReferences();
         selectedLineIndex = 0;
         selectedDirIndex = 0;
-
         const statusEl = document.getElementById("generate-status");
         statusEl.classList.remove("status-warn");
         if (hasRestoredCfg) {
