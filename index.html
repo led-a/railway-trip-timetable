@@ -1308,7 +1308,7 @@ td input[data-field="name"] {
         </div>
       </div>
       <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">臨時列車はゲーム内の年間365日から指定割合に応じて運転日をランダム抽選します。臨時最大本数は、下の時間帯別テーブルで設定します。</p>
-<p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">車両タイプで乗車中の体力消耗・疲労の増え方が変わります。観光型は新しい駅に着いたときの満足度が少し上がります。種別変更後は変更先の車両タイプに切り替わります。</p>
+      <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">車両タイプで乗車中の体力消耗・疲労の増え方が変わります。観光型は新しい駅に着いたときの満足度が少し上がります。種別変更後は変更先の車両タイプに切り替わります。</p>
 
       <div class="form-group" style="margin-bottom:8px;">
         <label>この種別が走行・停車判定する路線（直通設定の個別調整）</label>
@@ -1537,8 +1537,9 @@ td input[data-field="name"] {
     <div class="sub-box">
       <div class="sub-box-title">
         <span>③ 時間帯ごとの本数・種別配分テーブル</span>
-        <span style="font-size:0.73rem;color:var(--text-sub);">※0本の時間帯は生成されません</span>
+        <span style="font-size:0.73rem;color:var(--text-sub);">※通常本数と臨時最大本数がともに0の時間帯は生成されません</span>
       </div>
+      <p style="font-size:0.73rem;color:var(--text-sub);margin:0 0 7px;">臨時最大本数は運転日に上乗せする本数の上限です。「臨時配分」は臨時種別ごとの振り分け比重で、すべて0なら均等に割り振ります。</p>
       <div class="table-wrap" style="max-height:340px;background:#fff;">
         <table>
           <thead id="hourly-schedule-head"></thead>
