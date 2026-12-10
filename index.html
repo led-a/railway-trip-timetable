@@ -5215,13 +5215,123 @@ document.getElementById("type-stop-method").addEventListener("change", (e) => {
   type.stopMethod = e.target.value; renderTrainTypeEditor(); updateJsonPreviewAndSave();
 });
 
+function expandPatternStationsWithLocalTail(type, rawStations, origin, destination) {
+  const cleanedRaw = (rawStations || []).map(cleanStationName).filter(Boolean);
+  if (cleanedRaw.length === 0) return [];
+
+  const candidateChains = [];
+  const pushChain = (stationList) => {
+    if (!Array.isArray(stationList) || stationList.length === 0) return;
+    const names = [];
+    stationList.forEach((st) => {
+      const name = cleanStationName(typeof st === "string" ? st : st?.name);
+      if (name && (names.length === 0 || normalizeStationName(names[names.length - 1]) !== normalizeStationName(name))) {
+        names.push(name);
+      }
+    });
+    if (names.length >= 2) candidateChains.push(names);
+  };
+
+  pushChain(getConnectedStationsForTargets(selectedGenerationTargets()));
+  if (type && Array.isArray(type.lineIds)) {
+    pushChain(getConnectedStations(type.lineIds));
+  }
+  const currentLine = appData.lines[selectedLineIndex];
+  if (currentLine) {
+    pushChain(directionStationsFor(currentLine, selectedDirIndex));
+    pushChain(currentLine.stations);
+  }
+
+  if (candidateChains.length === 0) return cleanedRaw;
+
+  const checkTargets = [
+    ...cleanedRaw,
+    ...(origin ? [origin] : []),
+    ...(destination ? [destination] : [])
+  ].map(normalizeStationName);
+
+  let bestChain = candidateChains[0];
+  let bestScore = -1;
+  candidateChains.forEach((chain) => {
+    const chainNormSet = new Set(chain.map(normalizeStationName));
+    const score = checkTargets.reduce((sum, norm) => sum + (chainNormSet.has(norm) ? 1 : 0), 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestChain = chain;
+    }
+  });
+
+  if (bestScore <= 0) return cleanedRaw;
+
+  const chainNorms = bestChain.map(normalizeStationName);
+  const findIdx = (name) => chainNorms.indexOf(normalizeStationName(name));
+
+  const matchedEntries = cleanedRaw
+    .map((name) => ({ name, idx: findIdx(name) }))
+    .filter((entry) => entry.idx >= 0);
+
+  if (matchedEntries.length === 0) return cleanedRaw;
+
+  const oIdx = origin ? findIdx(origin) : -1;
+  const dIdx = destination ? findIdx(destination) : -1;
+  const firstMatchedIdx = matchedEntries[0].idx;
+  const lastMatchedEntry = matchedEntries[matchedEntries.length - 1];
+  const tailStartIdx = lastMatchedEntry.idx;
+
+  let step = 1;
+  if (oIdx >= 0 && dIdx >= 0 && oIdx !== dIdx) {
+    step = dIdx > oIdx ? 1 : -1;
+  } else if (matchedEntries.length >= 2 && lastMatchedEntry.idx !== firstMatchedIdx) {
+    step = lastMatchedEntry.idx > firstMatchedIdx ? 1 : -1;
+  } else if (oIdx >= 0 && tailStartIdx !== oIdx) {
+    step = tailStartIdx > oIdx ? 1 : -1;
+  } else if (dIdx >= 0 && dIdx !== tailStartIdx) {
+    step = dIdx > tailStartIdx ? 1 : -1;
+  }
+
+  const isSingleCircularLine =
+    type &&
+    Array.isArray(type.lineIds) &&
+    type.lineIds.length === 1 &&
+    Boolean(appData.lines.find((l) => l.id === type.lineIds[0])?.circular);
+
+  let tailEndIdx = tailStartIdx;
+  if (dIdx >= 0) {
+    if ((step === 1 && dIdx >= tailStartIdx) || (step === -1 && dIdx <= tailStartIdx)) {
+      tailEndIdx = dIdx;
+    }
+  } else if (!isSingleCircularLine) {
+    tailEndIdx = step === 1 ? bestChain.length - 1 : 0;
+  }
+
+  const result = [];
+  const seenNorm = new Set();
+  const addStation = (name) => {
+    const clean = cleanStationName(name);
+    const norm = normalizeStationName(clean);
+    if (!clean || seenNorm.has(norm)) return;
+    seenNorm.add(norm);
+    result.push(clean);
+  };
+
+  cleanedRaw.forEach(addStation);
+
+  for (let i = tailStartIdx; ; i += step) {
+    addStation(bestChain[i]);
+    if (i === tailEndIdx) break;
+  }
+
+  return result;
+}
+
 document.getElementById("btn-add-stop-pattern").addEventListener("click", () => {
   const type = appData.trainTypes[selectedTypeIndex]; if (!type) return;
   const name = document.getElementById("stop-pattern-name").value.trim();
-  const stations = document.getElementById("stop-pattern-stations").value.split(/[、,，]/).map(cleanStationName).filter(Boolean);
+  const rawStations = document.getElementById("stop-pattern-stations").value.split(/[、,，]/).map(cleanStationName).filter(Boolean);
   const origin = cleanStationName(document.getElementById("stop-pattern-origin").value);
   const destination = cleanStationName(document.getElementById("stop-pattern-destination").value);
-  if (!name || !stations.length) return;
+  if (!name || !rawStations.length) return;
+  const stations = expandPatternStationsWithLocalTail(type, rawStations, origin, destination);
   const patterns = getRouteSetStopPatterns(type);
   patterns.push({ name, prob: Math.max(1, Math.min(100, Number(document.getElementById("stop-pattern-prob").value) || 50)), origin, destination, stations });
   syncOppositeStopPatterns(type);
