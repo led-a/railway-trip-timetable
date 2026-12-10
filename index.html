@@ -3769,9 +3769,23 @@ function buildExportJson() {
             );
             const firstStopName = typedStops[0] ? cleanStationName(typedStops[0].name) : "";
             const lastStopName = typedStops[typedStops.length - 1] ? cleanStationName(typedStops[typedStops.length - 1].name) : "";
+            const configuredType = tr.generatorTypeId
+              ? appData.trainTypes.find((type) => type.id === tr.generatorTypeId)
+              : null;
+            const isTemporary = configuredType
+              ? Boolean(configuredType.isTemporary)
+              : Boolean(tr.isTemporary);
+            const temporaryRate = Math.max(0, Math.min(100, Number(
+              configuredType?.operatingDayRate ?? tr.temporaryOperatingDayRate ?? 10
+            )));
             return {
               id: tr.id,
               type: tr.type,
+              ...(isTemporary ? {
+                isTemporary: true,
+                temporaryTypeId: configuredType?.id || tr.temporaryTypeId || tr.generatorTypeId || "",
+                temporaryOperatingDayRate: temporaryRate
+              } : {}),
               vehicleType: getVehicleTypeForTypeName(tr.type, tr.vehicleType),
               ...(typeChanges.length > 0 ? { typeChanges } : {}),
               origin: cleanStationName(tr.origin) || firstStopName,
