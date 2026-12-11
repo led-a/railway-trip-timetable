@@ -2075,9 +2075,13 @@ function getCurrentHourlySchedule() {
   if (!appData.hourlyScheduleByRouteSet || typeof appData.hourlyScheduleByRouteSet !== "object") {
     appData.hourlyScheduleByRouteSet = {};
   }
-  const key = routeSetKey(selectedGenerationTargets());
-  const oppositeTargets = getOppositeGenerationTargets();
-  const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
+
+  const targets = selectedGenerationTargets();
+  const lineIndexes = [...new Set(targets.map((value) => Number(String(value).split(":")[0])).filter(Number.isInteger))].sort((a, b) => a - b);
+  // 本数・種別配分は上下方向で共通にする。分岐路線では反対方向の選択セットが
+  // 完全一致しない場合があるため、方向番号を除いた路線構成で保存先を統一する。
+  const scheduleKey = `lines:${lineIndexes.join("|")}`;
+  const store = appData.hourlyScheduleByRouteSet;
   const hasScheduleData = (schedule) => Boolean(schedule && HOURS_LIST.some((hr) => {
     const row = schedule[hr] || schedule[String(hr)];
     return row && (
@@ -2087,12 +2091,27 @@ function getCurrentHourlySchedule() {
     );
   }));
 
-  const currentSchedule = appData.hourlyScheduleByRouteSet[key];
-  const oppositeSchedule = oppositeKey && appData.hourlyScheduleByRouteSet[oppositeKey];
-  // 以前の切替で空の設定が保存されていても、反対方向に実データがあれば復元する。
-  if (!hasScheduleData(currentSchedule) && hasScheduleData(oppositeSchedule)) {
-    appData.hourlyScheduleByRouteSet[key] = JSON.parse(JSON.stringify(oppositeSchedule));
-  } else if (!currentSchedule) {
+  const sameLineSet = (legacyKey) => {
+    if (typeof legacyKey !== "string" || legacyKey.startsWith("lines:")) return false;
+    const indexes = legacyKey.split("|").map((part) => Number(String(part).split(":")[0]));
+    return indexes.length === lineIndexes.length &&
+      [...new Set(indexes)].sort((a, b) => a - b).every((value, index) => value === lineIndexes[index]);
+  };
+
+  if (!store[scheduleKey]) {
+    const matchingKeys = Object.keys(store).filter(sameLineSet);
+    const sourceKey = matchingKeys.find((key) => hasScheduleData(store[key])) || matchingKeys[0];
+    if (sourceKey) {
+      store[scheduleKey] = JSON.parse(JSON.stringify(store[sourceKey]));
+    }
+  } else if (!hasScheduleData(store[scheduleKey])) {
+    const matchingKey = Object.keys(store).find((key) => sameLineSet(key) && hasScheduleData(store[key]));
+    if (matchingKey) {
+      store[scheduleKey] = JSON.parse(JSON.stringify(store[matchingKey]));
+    }
+  }
+
+  if (!store[scheduleKey]) {
     const cloned = {};
     HOURS_LIST.forEach((hr) => {
       const legacy = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
@@ -2105,9 +2124,10 @@ function getCurrentHourlySchedule() {
           }
         : { total: 0, byType: {}, temporaryByType: {} };
     });
-    appData.hourlyScheduleByRouteSet[key] = cloned;
+    store[scheduleKey] = cloned;
   }
-  return appData.hourlyScheduleByRouteSet[key];
+
+  return store[scheduleKey];
 }
 
 // ==========================================
