@@ -1332,6 +1332,16 @@ td input[data-field="name"] {
         </div>
         <div id="stop-pattern-list" style="display:none;margin-bottom:8px;"></div>
         <p style="font-size:0.72rem;color:var(--text-sub);margin-bottom:6px;">※「一部列車停車」を選んだ駅は、ランダム生成時に指定確率（%）で停車・通過が振り分けられます（始発駅・終着駅・種別変更駅は自動的に停車します）。</p>
+        <div class="form-group" style="margin:8px 0;">
+          <label style="display:flex;align-items:center;gap:7px;"><input type="checkbox" id="type-temp-stop-rules-enabled"> 臨時列車専用の停車駅設定を作成する</label>
+          <p style="font-size:.7rem;color:var(--text-sub);">チェックすると臨時列車だけに適用する停車ルールを個別設定できます。通常列車の設定は変更されません。</p>
+        </div>
+        <div id="temp-station-rule-section" style="display:none;">
+          <div class="sub-box-title">臨時列車専用ルール</div>
+          <div class="table-wrap" style="max-height:245px;background:#fff;">
+            <table><thead><tr><th>路線</th><th>駅名</th><th style="width:140px;">臨時列車の扱い</th><th style="width:82px;">一部停車率</th></tr></thead><tbody id="type-temp-station-rules-body"></tbody></table>
+          </div>
+        </div>
         <div class="table-wrap" id="station-rule-table" style="max-height:245px;background:#fff;">
           <table>
             <thead>
@@ -3233,12 +3243,20 @@ function generateRandomTimetable(appendMode = false) {
             // パターンの最後の停車駅から終着駅までは、途中駅も含めて停車させる。
             isStop = pattern.stations.some(name => normalizeStationName(name) === stNorm) || rIdx >= lastPatternStopIndex;
           } else {
-            const rule = activeTypeObj.stationRules?.[st.name] || activeTypeObj.stationRules?.[stNorm] || { mode: "all", prob: 50 };
+            const useTemporaryRules = isTemporaryInstance && activeTypeObj.temporaryStopRulesEnabled;
+            const ruleSet = useTemporaryRules ? activeTypeObj.temporaryStationRules : activeTypeObj.stationRules;
+            const rule = ruleSet?.[st.name] || ruleSet?.[stNorm] || { mode: "all", prob: 50 };
             if (rule.mode === "all") isStop = true;
             else if (rule.mode === "some") isStop = Math.random() * 100 < (Number(rule.prob) || 50);
             else isStop = false;
           }
         }
+
+        const useTemporaryRules = isTemporaryInstance && activeTypeObj.temporaryStopRulesEnabled;
+        const temporaryRule = useTemporaryRules
+          ? (activeTypeObj.temporaryStationRules?.[st.name] || activeTypeObj.temporaryStationRules?.[stNorm])
+          : null;
+        if (temporaryRule?.mode === "exclude" && rIdx > 0 && rIdx < routeStations.length - 1) return;
 
         stopDecisions.push({
           stationObj: st,
@@ -4380,6 +4398,9 @@ function renderTrainTypeEditor() {
   linesBox.innerHTML = "";
 
   const tbody = document.getElementById("type-station-rules-body");
+  const tempTbody = document.getElementById("type-temp-station-rules-body");
+  const tempSection = document.getElementById("temp-station-rule-section");
+  const tempEnabledEl = document.getElementById("type-temp-stop-rules-enabled");
   const patternList = document.getElementById("stop-pattern-list");
   const isDisabled = !currentType;
 
@@ -4392,6 +4413,8 @@ function renderTrainTypeEditor() {
     document.getElementById("type-stops-title").textContent = "駅ごとの停車設定（上のフォームから新規種別を追加してください）";
     tbody.innerHTML = `<tr><td colspan="4" style="color:var(--text-sub);font-size:0.75rem;">選択中の路線にはまだ種別が登録されていません。上の「選択した路線に新規種別を追加」から追加してください。</td></tr>`;
     patternList.innerHTML = "";
+    if (tempTbody) tempTbody.innerHTML = "";
+    if (tempSection) tempSection.style.display = "none";
     return;
   }
 
@@ -4423,11 +4446,19 @@ function renderTrainTypeEditor() {
   document.getElementById("station-rule-table").style.display = currentType.stopMethod === "patterns" ? "none" : "block";
   document.getElementById("btn-type-all-stop").style.display = currentType.stopMethod === "patterns" ? "none" : "inline-block";
   document.getElementById("btn-type-all-pass").style.display = currentType.stopMethod === "patterns" ? "none" : "inline-block";
-  const connectedStations = getConnectedStations(currentType.lineIds);
-  document.getElementById("type-stops-title").textContent = `「${currentType.name}」の停車駅設定（連結済み ${connectedStations.length}駅）`;
+  const connectedStations = [...new Map(currentType.lineIds.flatMap(id => {
+    const line = appData.lines.find(item => item.id === id);
+    return (line?.stations || []).map(st => [normalizeStationName(st.name), { ...st, name: cleanStationName(st.name), lineId: line.id, lineName: line.name }]);
+  })).values()];
+  document.getElementById("type-stops-title").textContent = `「${currentType.name}」の停車駅設定（対象 ${connectedStations.length}駅）`;
 
   tbody.innerHTML = "";
   if (!currentType.stationRules) currentType.stationRules = {};
+  currentType.temporaryStopRulesEnabled = Boolean(currentType.temporaryStopRulesEnabled);
+  currentType.temporaryStationRules ||= {};
+  if (tempEnabledEl) tempEnabledEl.checked = currentType.temporaryStopRulesEnabled;
+  if (tempSection) tempSection.style.display = currentType.temporaryStopRulesEnabled ? "block" : "none";
+  if (tempTbody) tempTbody.innerHTML = "";
 
   connectedStations.forEach((st) => {
     const rule = currentType.stationRules[st.name] || { mode: "all", prob: 50 };
@@ -4440,6 +4471,7 @@ function renderTrainTypeEditor() {
           <option value="all" ${rule.mode === "all" ? "selected" : ""}>全列車停車</option>
           <option value="some" ${rule.mode === "some" ? "selected" : ""}>一部列車停車</option>
           <option value="pass" ${rule.mode === "pass" ? "selected" : ""}>通過</option>
+          <option value="exclude" ${rule.mode === "exclude" ? "selected" : ""}>経由しない</option>
         </select>
       </td>
       <td>
@@ -4447,6 +4479,21 @@ function renderTrainTypeEditor() {
       </td>
     `;
     tbody.appendChild(tr);
+    if (tempTbody) {
+      const tempRule = currentType.temporaryStationRules[st.name] || currentType.temporaryStationRules[normalizeStationName(st.name)] || { mode: "all", prob: 50 };
+      const tempTr = document.createElement("tr");
+      tempTr.innerHTML = `
+        <td style="color:var(--text-sub);font-size:.72rem;">${st.lineName}</td>
+        <td style="font-weight:bold;">${st.name}</td>
+        <td><select data-ttrule-st="${st.name}" data-ttrule-field="mode">
+          <option value="all" ${tempRule.mode === "all" ? "selected" : ""}>停車</option>
+          <option value="some" ${tempRule.mode === "some" ? "selected" : ""}>一部停車</option>
+          <option value="pass" ${tempRule.mode === "pass" ? "selected" : ""}>通過</option>
+          <option value="exclude" ${tempRule.mode === "exclude" ? "selected" : ""}>経由しない</option>
+        </select></td>
+        <td><input type="number" min="1" max="100" value="${tempRule.prob ?? 50}" data-ttrule-st="${st.name}" data-ttrule-field="prob" ${tempRule.mode === "some" ? "" : "disabled"}></td>`;
+      tempTbody.appendChild(tempTr);
+    }
   });
 
   const patterns = getRouteSetStopPatterns(currentType);
@@ -5598,6 +5645,24 @@ document.getElementById("type-connected-lines").addEventListener("change", (e) =
   currentType.lineIds = checked;
   renderTrainTypeEditor();
   updateJsonPreviewAndSave();
+});
+
+document.getElementById("type-temp-stop-rules-enabled").addEventListener("change", (e) => {
+  const type = appData.trainTypes[selectedTypeIndex]; if (!type) return;
+  type.temporaryStopRulesEnabled = Boolean(e.target.checked);
+  renderTrainTypeEditor(); updateJsonPreviewAndSave();
+});
+
+document.getElementById("type-temp-station-rules-body").addEventListener("change", (e) => {
+  const type = appData.trainTypes[selectedTypeIndex];
+  const station = e.target.dataset.ttruleSt;
+  const field = e.target.dataset.ttruleField;
+  if (!type || !station || !field) return;
+  type.temporaryStationRules ||= {};
+  type.temporaryStationRules[station] ||= { mode: "all", prob: 50 };
+  if (field === "mode") type.temporaryStationRules[station].mode = e.target.value;
+  if (field === "prob") type.temporaryStationRules[station].prob = Math.max(1, Math.min(100, Number(e.target.value) || 50));
+  renderTrainTypeEditor(); updateJsonPreviewAndSave();
 });
 
 document.getElementById("type-station-rules-body").addEventListener("change", (e) => {
