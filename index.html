@@ -2076,28 +2076,36 @@ function getCurrentHourlySchedule() {
     appData.hourlyScheduleByRouteSet = {};
   }
   const key = routeSetKey(selectedGenerationTargets());
-  if (!appData.hourlyScheduleByRouteSet[key]) {
-    const oppositeTargets = getOppositeGenerationTargets();
-    const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
-    const oppositeSchedule = oppositeKey && appData.hourlyScheduleByRouteSet[oppositeKey];
-    if (oppositeSchedule) {
-      // 時間帯・種別ごとの本数配分は方向を反転しても維持する。
-      appData.hourlyScheduleByRouteSet[key] = JSON.parse(JSON.stringify(oppositeSchedule));
-    } else {
-      const cloned = {};
-      HOURS_LIST.forEach((hr) => {
-        const legacy = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
-        cloned[hr] = legacy
-          ? {
-              total: Math.max(0, Number(legacy.total) || 0),
-              byType: JSON.parse(JSON.stringify(legacy.byType || {})),
-              temporaryByType: JSON.parse(JSON.stringify(legacy.temporaryByType || {})),
-              ...(legacy.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(legacy.temporaryMax) || 0) } : {})
-            }
-          : { total: 0, byType: {}, temporaryByType: {} };
-      });
-      appData.hourlyScheduleByRouteSet[key] = cloned;
-    }
+  const oppositeTargets = getOppositeGenerationTargets();
+  const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
+  const hasScheduleData = (schedule) => Boolean(schedule && HOURS_LIST.some((hr) => {
+    const row = schedule[hr] || schedule[String(hr)];
+    return row && (
+      Number(row.total) > 0 ||
+      Object.values(row.byType || {}).some((value) => Number(value) > 0) ||
+      Object.values(row.temporaryByType || {}).some((value) => Number(value) > 0)
+    );
+  }));
+
+  const currentSchedule = appData.hourlyScheduleByRouteSet[key];
+  const oppositeSchedule = oppositeKey && appData.hourlyScheduleByRouteSet[oppositeKey];
+  // 以前の切替で空の設定が保存されていても、反対方向に実データがあれば復元する。
+  if (!hasScheduleData(currentSchedule) && hasScheduleData(oppositeSchedule)) {
+    appData.hourlyScheduleByRouteSet[key] = JSON.parse(JSON.stringify(oppositeSchedule));
+  } else if (!currentSchedule) {
+    const cloned = {};
+    HOURS_LIST.forEach((hr) => {
+      const legacy = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
+      cloned[hr] = legacy
+        ? {
+            total: Math.max(0, Number(legacy.total) || 0),
+            byType: JSON.parse(JSON.stringify(legacy.byType || {})),
+            temporaryByType: JSON.parse(JSON.stringify(legacy.temporaryByType || {})),
+            ...(legacy.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(legacy.temporaryMax) || 0) } : {})
+          }
+        : { total: 0, byType: {}, temporaryByType: {} };
+    });
+    appData.hourlyScheduleByRouteSet[key] = cloned;
   }
   return appData.hourlyScheduleByRouteSet[key];
 }
@@ -4827,21 +4835,30 @@ function getOdListsForCurrentDirection(type, temporary = false) {
   const storeName = temporary ? "routeSetTemporaryOd" : "routeSetOd";
   type[storeName] ||= {};
   const store = type[storeName];
+  const hasOdData = (lists) => Boolean(lists && (
+    (Array.isArray(lists.originStations) && lists.originStations.length > 0) ||
+    (Array.isArray(lists.destinationStations) && lists.destinationStations.length > 0)
+  ));
 
   if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[singleKey]) {
     store[key] = type.directionOd[singleKey];
   }
-  if (!store[key]) {
-    const oppositeTargets = getOppositeGenerationTargets(targets);
-    const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
-    const oppositeLists = oppositeKey ? store[oppositeKey] : null;
-    if (oppositeLists) {
-      // 上下反転時は始発と終着の割合を入れ替えて引き継ぐ。
-      store[key] = {
-        originStations: JSON.parse(JSON.stringify(oppositeLists.destinationStations || [])),
-        destinationStations: JSON.parse(JSON.stringify(oppositeLists.originStations || []))
-      };
-    } else if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[`${targets[0]}`]) {
+
+  const oppositeTargets = getOppositeGenerationTargets(targets);
+  const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
+  const oppositeLists = oppositeKey
+    ? (store[oppositeKey] || (!temporary ? type.directionOd?.[oppositeKey] : null))
+    : null;
+  const currentLists = store[key];
+
+  // 以前の切替で空リストが保存済みでも、反対方向に設定があれば始発・終着を反転して復元する。
+  if (!hasOdData(currentLists) && hasOdData(oppositeLists)) {
+    store[key] = {
+      originStations: JSON.parse(JSON.stringify(oppositeLists.destinationStations || [])),
+      destinationStations: JSON.parse(JSON.stringify(oppositeLists.originStations || []))
+    };
+  } else if (!currentLists) {
+    if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[targets[0]]) {
       const saved = type.directionOd[targets[0]];
       store[key] = {
         originStations: JSON.parse(JSON.stringify(saved.originStations || [])),
@@ -4853,6 +4870,7 @@ function getOdListsForCurrentDirection(type, temporary = false) {
         : { originStations: [], destinationStations: [] };
     }
   }
+
   if (!temporary && targets.length === 1 && targets[0] === singleKey) {
     type.directionOd ||= {};
     type.directionOd[singleKey] = store[key];
