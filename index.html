@@ -3159,22 +3159,25 @@ function generateRandomTimetable(appendMode = false) {
       }
     }
 
-    regularTrainTypes.forEach((tt) => {
-      const maximumCount = Math.floor(Math.max(0, Number(sched.temporaryByType?.[tt.id]) || 0));
+    // 臨時列車の本数欄は「最大本数」として扱い、各時間帯で0本以上・最大本数以下をランダムに決める。
+    const addRandomTemporaryCount = (tt, configuredMaximum) => {
+      const maximumCount = Math.floor(Math.max(0, Number(configuredMaximum) || 0));
       if (maximumCount <= 0) return;
-      for (let k = 0; k < maximumCount; k++) trainPlanTypeIds.push(tt.id);
-      temporaryCountsByType.set(tt.id, (temporaryCountsByType.get(tt.id) || 0) + maximumCount);
-      totalTemporaryPlanned += maximumCount;
-      plannedTemporaryByType.set(tt.id, (plannedTemporaryByType.get(tt.id) || 0) + maximumCount);
+      const actualCount = Math.floor(Math.random() * (maximumCount + 1));
+      for (let k = 0; k < actualCount; k++) trainPlanTypeIds.push(tt.id);
+      if (actualCount > 0) {
+        temporaryCountsByType.set(tt.id, (temporaryCountsByType.get(tt.id) || 0) + actualCount);
+        totalTemporaryPlanned += actualCount;
+        plannedTemporaryByType.set(tt.id, (plannedTemporaryByType.get(tt.id) || 0) + actualCount);
+      }
+    };
+
+    regularTrainTypes.forEach((tt) => {
+      addRandomTemporaryCount(tt, sched.temporaryByType?.[tt.id]);
     });
 
     temporaryTrainTypes.forEach((tt) => {
-      const maximumCount = Math.floor(Math.max(0, Number(sched.byType?.[tt.id]) || 0));
-      if (maximumCount <= 0) return;
-      for (let k = 0; k < maximumCount; k++) trainPlanTypeIds.push(tt.id);
-      temporaryCountsByType.set(tt.id, (temporaryCountsByType.get(tt.id) || 0) + maximumCount);
-      totalTemporaryPlanned += maximumCount;
-      plannedTemporaryByType.set(tt.id, (plannedTemporaryByType.get(tt.id) || 0) + maximumCount);
+      addRandomTemporaryCount(tt, sched.byType?.[tt.id]);
     });
 
     if (trainPlanTypeIds.length === 0) return;
