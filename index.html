@@ -2619,7 +2619,7 @@ function getConnectedStations(lineIds) {
   return chain;
 }
 
-function getStationGraphPathForTargets(targetValues, originName, destinationName) {
+function buildStationGraphForTargets(targetValues) {
   const graph = new Map();
   const addNode = (station) => {
     const key = normalizeStationName(station.name);
@@ -2630,7 +2630,6 @@ function getStationGraphPathForTargets(targetValues, originName, destinationName
     const [lineIndex, directionIndex] = value.split(":").map(Number);
     const line = appData.lines[lineIndex];
     if (!line) return;
-    const direction = line.directions?.[directionIndex] || line.directions?.[0] || { id: "dir_down", name: "下り" };
     const ordered = directionStationsFor(line, directionIndex);
     const nodes = ordered.map(st => ({
       ...st, name: cleanStationName(st.name), lineId: line.id, lineName: line.name
@@ -2642,14 +2641,18 @@ function getStationGraphPathForTargets(targetValues, originName, destinationName
       if (!from.next.some(edge => edge.key === toKey)) from.next.push({ key: toKey, station: nodes[i + 1] });
     }
   });
+  return graph;
+}
+
+function findStationGraphPath(graph, originName, destinationName) {
   const start = normalizeStationName(originName);
   const goal = normalizeStationName(destinationName);
   if (!graph.has(start) || !graph.has(goal)) return [];
   const queue = [start];
   const previous = new Map([[start, null]]);
   const via = new Map();
-  while (queue.length) {
-    const current = queue.shift();
+  for (let head = 0; head < queue.length; head++) {
+    const current = queue[head];
     if (current === goal) break;
     for (const edge of graph.get(current)?.next || []) {
       if (previous.has(edge.key)) continue;
@@ -2663,6 +2666,10 @@ function getStationGraphPathForTargets(targetValues, originName, destinationName
   for (let key = goal; key !== null; key = previous.get(key)) keys.push(key);
   keys.reverse();
   return keys.map((key, index) => index === 0 ? graph.get(key)?.station : via.get(key)).filter(Boolean);
+}
+
+function getStationGraphPathForTargets(targetValues, originName, destinationName) {
+  return findStationGraphPath(buildStationGraphForTargets(targetValues), originName, destinationName);
 }
 
 function getConnectedStationsForTargets(targetValues) {
@@ -3091,6 +3098,25 @@ function generateRandomTimetable(appendMode = false) {
 
   const activeSchedule = getCurrentHourlySchedule();
   const generationTargets = selectedGenerationTargets();
+  // 路線グラフ・環状線の駅列は生成中に変化しないため、1回だけ構築して共有する。
+  const stationGraph = buildStationGraphForTargets(generationTargets);
+  const stationPathCache = new Map();
+  const getCachedStationPath = (from, to) => {
+    const key = `${normalizeStationName(from)}→${normalizeStationName(to)}`;
+    if (!stationPathCache.has(key)) {
+      stationPathCache.set(key, findStationGraphPath(stationGraph, from, to));
+    }
+    return stationPathCache.get(key);
+  };
+  const circularStationChain = isCircular ? getConnectedStationsForTargets(generationTargets) : [];
+  const trainTypeById = new Map(appData.trainTypes.map(type => [type.id, type]));
+  const lineById = new Map(appData.lines.map(line => [line.id, line]));
+  const typeChangeCandidatesByStation = new Map();
+  (appData.typeChangeCandidates || []).forEach(candidate => {
+    const key = normalizeStationName(candidate.station);
+    if (!typeChangeCandidatesByStation.has(key)) typeChangeCandidatesByStation.set(key, []);
+    typeChangeCandidatesByStation.get(key).push(candidate);
+  });
   const fullConnectedPath = [...new Map(generationTargets.flatMap(value => {
     const [li, di] = value.split(":").map(Number);
     const line = appData.lines[li];
@@ -3191,7 +3217,7 @@ function generateRandomTimetable(appendMode = false) {
 
     const temporaryRemainingByType = new Map(temporaryCountsByType);
     trainPlanTypeIds.forEach((initialTypeId, idx) => {
-      const initialTypeObj = appData.trainTypes.find((t) => t.id === initialTypeId) || appData.trainTypes[0];
+      const initialTypeObj = trainTypeById.get(initialTypeId) || appData.trainTypes[0];
       const remainingTemporaryCount = temporaryRemainingByType.get(initialTypeId) || 0;
       const isTemporaryInstance = Boolean(initialTypeObj.isTemporary) || remainingTemporaryCount > 0;
       if (!initialTypeObj.isTemporary && remainingTemporaryCount > 0) {
@@ -3246,7 +3272,7 @@ function generateRandomTimetable(appendMode = false) {
       let routeStations = [];
       let isReverseDirection = false;
       if (isCircular) {
-        const candidateChain = getConnectedStationsForTargets(selectedGenerationTargets());
+        const candidateChain = circularStationChain;
         let oIdx = candidateChain.findIndex(st => normalizeStationName(st.name) === originNorm);
         let dIdx = candidateChain.findIndex(st => normalizeStationName(st.name) === destNorm);
         if (oIdx < 0 || dIdx < 0 || candidateChain.length < 2) { skippedOdCount++; return; }
@@ -3262,9 +3288,9 @@ function generateRandomTimetable(appendMode = false) {
           cursor = (cursor + step + len) % len;
         }
       } else {
-        routeStations = getStationGraphPathForTargets(generationTargets, originName, destName);
+        routeStations = getCachedStationPath(originName, destName);
         if (routeStations.length < 2) {
-          routeStations = getStationGraphPathForTargets(generationTargets, destName, originName);
+          routeStations = getCachedStationPath(destName, originName);
           if (routeStations.length >= 2) {
             [originName, destName] = [destName, originName];
             [originNorm, destNorm] = [destNorm, originNorm];
@@ -3293,6 +3319,18 @@ function generateRandomTimetable(appendMode = false) {
       getStopPattern(activeTypeObj);
       const appliedTypeChanges = [];
       const stopDecisions = [];
+      const patternAnalysisCache = new Map();
+      const analyzeStopPattern = (pattern) => {
+        if (!patternAnalysisCache.has(pattern)) {
+          const stationNames = new Set((pattern.stations || []).map(normalizeStationName));
+          let lastPatternStopIndex = -1;
+          routeStations.forEach((station, index) => {
+            if (stationNames.has(normalizeStationName(station.name))) lastPatternStopIndex = index;
+          });
+          patternAnalysisCache.set(pattern, { stationNames, lastPatternStopIndex });
+        }
+        return patternAnalysisCache.get(pattern);
+      };
 
       routeStations.forEach((st, rIdx) => {
         const stNorm = normalizeStationName(st.name);
@@ -3312,7 +3350,7 @@ function generateRandomTimetable(appendMode = false) {
               matchedCandidate.mode === "all" ||
               Math.random() * 100 < (Number(matchedCandidate.prob) || 50);
             if (shouldChange) {
-              const nextTypeObj = appData.trainTypes.find((t) => t.id === matchedCandidate.toTypeId);
+              const nextTypeObj = trainTypeById.get(matchedCandidate.toTypeId);
               if (nextTypeObj) {
                 appliedTypeChanges.push({
                   station: st.name,
@@ -3333,12 +3371,12 @@ function generateRandomTimetable(appendMode = false) {
         } else {
           const pattern = getStopPattern(activeTypeObj);
           if (pattern) {
-            const matchedIndexes = routeStations
-              .map((routeStation, index) => pattern.stations.some(name => normalizeStationName(name) === normalizeStationName(routeStation.name)) ? index : -1)
-              .filter(index => index >= 0);
-            const lastPatternStopIndex = matchedIndexes.length ? Math.max(...matchedIndexes) : routeStations.length - 1;
+            const patternAnalysis = analyzeStopPattern(pattern);
+            const lastPatternStopIndex = patternAnalysis.lastPatternStopIndex >= 0
+              ? patternAnalysis.lastPatternStopIndex
+              : routeStations.length - 1;
             // パターンの最後の停車駅から終着駅までは、途中駅も含めて停車させる。
-            isStop = pattern.stations.some(name => normalizeStationName(name) === stNorm) || rIdx >= lastPatternStopIndex;
+            isStop = patternAnalysis.stationNames.has(stNorm) || rIdx >= lastPatternStopIndex;
           } else {
             const useTemporaryRules = isTemporaryInstance && activeTypeObj.temporaryStopRulesEnabled;
             const ruleSet = useTemporaryRules ? activeTypeObj.temporaryStationRules : activeTypeObj.stationRules;
@@ -3388,8 +3426,8 @@ function generateRandomTimetable(appendMode = false) {
             const dDiff = Math.abs((st.distance || 0) - (prevSt.distance || 0));
             cumulativeDist += dDiff > 0 ? dDiff : 1.5;
           } else {
-            const prevLine = appData.lines.find((l) => l.id === prevSt.lineId);
-            const currLine = appData.lines.find((l) => l.id === st.lineId);
+            const prevLine = lineById.get(prevSt.lineId);
+            const currLine = lineById.get(st.lineId);
             const prevOnCurr = currLine ? findStationInLine(currLine, prevSt.name) : null;
             const currOnPrev = prevLine ? findStationInLine(prevLine, st.name) : null;
             if (prevOnCurr) {
