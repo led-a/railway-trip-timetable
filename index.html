@@ -1303,11 +1303,11 @@ td input[data-field="name"] {
           <input type="checkbox" id="type-is-temporary"> 臨時列車として扱う
         </label>
         <div class="form-group" style="max-width:190px;">
-          <label for="type-operating-day-rate">年間運転日割合（%）</label>
-          <input type="number" id="type-operating-day-rate" min="0" max="100" step="1" value="10" disabled>
+          <label for="type-operating-day-rate">臨時運転日の年間割合（%）</label>
+          <input type="number" id="type-operating-day-rate" min="0" max="100" step="1" value="10">
         </div>
       </div>
-      <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">臨時列車はゲーム内の年間365日から指定割合に応じて運転日をランダム抽選します。臨時種別ごとの最大本数は、下の時間帯別テーブルで設定します。</p>
+      <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">年間割合は臨時列車の運転日に適用します。「臨時列車として扱う」がONならこの種別の全列車、OFFなら③で追加する臨時列車だけが対象です。ゲーム内の年間365日から指定割合に応じて運転日を種別ごとにランダム抽選します。</p>
       <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">車両タイプで乗車中の体力消耗・疲労の増え方が変わります。観光型は新しい駅に着いたときの満足度が少し上がります。種別変更後は変更先の車両タイプに切り替わります。</p>
 
       <div class="form-group" style="margin-bottom:8px;">
@@ -1539,7 +1539,7 @@ td input[data-field="name"] {
         <span>③ 時間帯ごとの本数・種別配分テーブル</span>
         <span style="font-size:0.73rem;color:var(--text-sub);">※通常本数と臨時最大本数がともに0の時間帯は生成されません</span>
       </div>
-      <p style="font-size:0.73rem;color:var(--text-sub);margin:0 0 7px;">臨時種別の列には、その種別を運転日に何本まで追加するかを時間帯ごとに入力します。通常種別とは別枠で設定できます。</p>
+      <p style="font-size:0.73rem;color:var(--text-sub);margin:0 0 7px;">通常種別は「通常本数・割合」と「臨時最大本数」を別々に入力できます。臨時最大本数は、その種別の臨時運転日に追加する1時間あたりの上限です。臨時種別に設定した場合は、従来どおりその列の本数すべてが臨時列車になります。</p>
       <div class="table-wrap" style="max-height:340px;background:#fff;">
         <table>
           <thead id="hourly-schedule-head"></thead>
@@ -2021,9 +2021,10 @@ function getCurrentHourlySchedule() {
         ? {
             total: Math.max(0, Number(legacy.total) || 0),
             byType: JSON.parse(JSON.stringify(legacy.byType || {})),
+            temporaryByType: JSON.parse(JSON.stringify(legacy.temporaryByType || {})),
             ...(legacy.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(legacy.temporaryMax) || 0) } : {})
           }
-        : { total: 0, byType: {} };
+        : { total: 0, byType: {}, temporaryByType: {} };
     });
     appData.hourlyScheduleByRouteSet[key] = cloned;
   }
@@ -2055,7 +2056,8 @@ function detectSavedGenerationTargets() {
         const row = sched[hr] || sched[String(hr)];
         if (!row) return false;
         if (Number(row.total) > 0) return true;
-        return Object.values(row.byType || {}).some((v) => Number(v) > 0);
+        return Object.values(row.byType || {}).some((v) => Number(v) > 0)
+          || Object.values(row.temporaryByType || {}).some((v) => Number(v) > 0);
       });
       if (hasData) return key.split("|");
     }
@@ -2139,7 +2141,8 @@ function buildGeneratorConfigSnapshot() {
     if (raw) {
       normalizedHourly[hr] = {
         total: Math.max(0, Number(raw.total) || 0),
-        byType: JSON.parse(JSON.stringify(raw.byType || {}))
+        byType: JSON.parse(JSON.stringify(raw.byType || {})),
+        temporaryByType: JSON.parse(JSON.stringify(raw.temporaryByType || {}))
       };
     }
   });
@@ -2209,9 +2212,10 @@ function restoreGeneratorConfig(cfg) {
         ? {
             total: Math.max(0, Number(raw.total) || 0),
             byType: JSON.parse(JSON.stringify(raw.byType || {})),
+            temporaryByType: JSON.parse(JSON.stringify(raw.temporaryByType || {})),
             ...(raw.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(raw.temporaryMax) || 0) } : {})
           }
-        : { total: 0, byType: {} };
+        : { total: 0, byType: {}, temporaryByType: {} };
     });
     appData.hourlySchedule = nextSched;
     restored = true;
@@ -3000,8 +3004,11 @@ function generateRandomTimetable(appendMode = false) {
   let maxLoopDurationSec = 0;
 
   HOURS_LIST.forEach((hour) => {
-    const sched = activeSchedule[hour] || { total: 0, byType: {} };
+    const sched = activeSchedule[hour] || { total: 0, byType: {}, temporaryByType: {} };
+    sched.byType ||= {};
+    sched.temporaryByType ||= {};
     const trainPlanTypeIds = [];
+    const temporaryCountsByType = new Map();
     const regularTrainTypes = targetTrainTypes.filter((tt) => !tt.isTemporary);
     const temporaryTrainTypes = targetTrainTypes.filter((tt) => Boolean(tt.isTemporary));
     migrateLegacyTemporaryMaximum(sched, targetTrainTypes.map((tt) => ({ tt })));
@@ -3034,10 +3041,20 @@ function generateRandomTimetable(appendMode = false) {
       }
     }
 
+    regularTrainTypes.forEach((tt) => {
+      const maximumCount = Math.floor(Math.max(0, Number(sched.temporaryByType?.[tt.id]) || 0));
+      if (maximumCount <= 0) return;
+      for (let k = 0; k < maximumCount; k++) trainPlanTypeIds.push(tt.id);
+      temporaryCountsByType.set(tt.id, (temporaryCountsByType.get(tt.id) || 0) + maximumCount);
+      totalTemporaryPlanned += maximumCount;
+      plannedTemporaryByType.set(tt.id, (plannedTemporaryByType.get(tt.id) || 0) + maximumCount);
+    });
+
     temporaryTrainTypes.forEach((tt) => {
       const maximumCount = Math.floor(Math.max(0, Number(sched.byType?.[tt.id]) || 0));
       if (maximumCount <= 0) return;
       for (let k = 0; k < maximumCount; k++) trainPlanTypeIds.push(tt.id);
+      temporaryCountsByType.set(tt.id, (temporaryCountsByType.get(tt.id) || 0) + maximumCount);
       totalTemporaryPlanned += maximumCount;
       plannedTemporaryByType.set(tt.id, (plannedTemporaryByType.get(tt.id) || 0) + maximumCount);
     });
@@ -3051,8 +3068,14 @@ function generateRandomTimetable(appendMode = false) {
 
     const depSeconds = generateDepartureSecondsForHour(trainPlanTypeIds);
 
+    const temporaryRemainingByType = new Map(temporaryCountsByType);
     trainPlanTypeIds.forEach((initialTypeId, idx) => {
       const initialTypeObj = appData.trainTypes.find((t) => t.id === initialTypeId) || appData.trainTypes[0];
+      const remainingTemporaryCount = temporaryRemainingByType.get(initialTypeId) || 0;
+      const isTemporaryInstance = Boolean(initialTypeObj.isTemporary) || remainingTemporaryCount > 0;
+      if (!initialTypeObj.isTemporary && remainingTemporaryCount > 0) {
+        temporaryRemainingByType.set(initialTypeId, remainingTemporaryCount - 1);
+      }
 
       const availablePatterns = initialTypeObj.stopMethod === "patterns" ? getRouteSetStopPatterns(initialTypeObj).filter(p => Array.isArray(p.stations) && p.stations.length) : [];
       let chosenInitialPattern = null;
@@ -3333,7 +3356,7 @@ function generateRandomTimetable(appendMode = false) {
         id: trainId,
         type: initialTypeObj.name,
         generatorTypeId: initialTypeObj.id,
-        ...(initialTypeObj.isTemporary ? {
+        ...(isTemporaryInstance ? {
           isTemporary: true,
           temporaryTypeId: initialTypeObj.id,
           temporaryOperatingDayRate: Math.max(0, Math.min(100, Number(initialTypeObj.operatingDayRate ?? 10)))
@@ -3353,7 +3376,7 @@ function generateRandomTimetable(appendMode = false) {
       generatedTrainsByDir.forEach((list) => {
         list.push(JSON.parse(JSON.stringify(trainObj)));
       });
-      if (initialTypeObj.isTemporary) {
+      if (isTemporaryInstance) {
         totalTemporaryGenerated++;
         generatedTemporaryByType.set(
           initialTypeObj.id,
@@ -3398,7 +3421,7 @@ function generateRandomTimetable(appendMode = false) {
   }
   if (totalTemporaryPlanned > 0) {
     const temporaryDetails = targetTrainTypes
-      .filter((tt) => tt.isTemporary && (plannedTemporaryByType.get(tt.id) || 0) > 0)
+      .filter((tt) => (plannedTemporaryByType.get(tt.id) || 0) > 0)
       .map((tt) => `${tt.name}: 時間帯別最大本数の合計 ${plannedTemporaryByType.get(tt.id)} 本、生成 ${generatedTemporaryByType.get(tt.id) || 0} 本`);
     msg += `\n臨時列車は種別ごとに設定された時間帯別最大本数から、合計 ${totalTemporaryGenerated} 本を生成しました。`;
     if (temporaryDetails.length) msg += `\n${temporaryDetails.join(" ／ ")}`;
@@ -4384,7 +4407,6 @@ function renderTrainTypeEditor() {
   currentType.operatingDayRate = Math.max(0, Math.min(100, Number(currentType.operatingDayRate ?? 10)));
   document.getElementById("type-is-temporary").checked = currentType.isTemporary;
   document.getElementById("type-operating-day-rate").value = currentType.operatingDayRate;
-  document.getElementById("type-operating-day-rate").disabled = !currentType.isTemporary;
 
   appData.lines.forEach((line) => {
     const checked = currentType.lineIds.includes(line.id);
@@ -4721,12 +4743,16 @@ function renderScheduleSection() {
   const activeSchedule = getCurrentHourlySchedule();
 
   HOURS_LIST.forEach((hour) => {
-    if (!activeSchedule[hour]) activeSchedule[hour] = { total: 0, byType: {} };
+    if (!activeSchedule[hour]) activeSchedule[hour] = { total: 0, byType: {}, temporaryByType: {} };
+    activeSchedule[hour].byType ||= {};
+    activeSchedule[hour].temporaryByType ||= {};
     migrateLegacyTemporaryMaximum(activeSchedule[hour], visibleTypes);
   });
 
   const typeColsHtml = visibleTypes
-    .map(({ tt }) => `<th style="min-width:105px;">${tt.name}${tt.isTemporary ? " (臨時最大本数)" : (allocMode === "count" ? " (本)" : " (割合)")}</th>`)
+    .map(({ tt }) => tt.isTemporary
+      ? `<th style="min-width:115px;">${tt.name} (臨時最大本数)</th>`
+      : `<th style="min-width:105px;">${tt.name} (${allocMode === "count" ? "通常本数" : "通常割合"})</th><th style="min-width:115px;">${tt.name} (臨時最大本数)</th>`)
     .join("");
 
   thead.innerHTML = `
@@ -4739,8 +4765,10 @@ function renderScheduleSection() {
 
   tbody.innerHTML = "";
   HOURS_LIST.forEach((hour) => {
-    if (!activeSchedule[hour]) activeSchedule[hour] = { total: 0, byType: {} };
+    if (!activeSchedule[hour]) activeSchedule[hour] = { total: 0, byType: {}, temporaryByType: {} };
     const sched = activeSchedule[hour];
+    sched.byType ||= {};
+    sched.temporaryByType ||= {};
     let sumCount = 0;
     visibleTypes.forEach(({ tt }) => {
       if (!tt.isTemporary) sumCount += Math.max(0, Number(sched.byType[tt.id]) || 0);
@@ -4748,9 +4776,13 @@ function renderScheduleSection() {
 
     const typeInputsHtml = visibleTypes
       .map(({ tt }) => {
-        const val = Math.max(0, Number(sched.byType[tt.id]) || 0);
-        const temporaryInput = tt.isTemporary ? 'step="1" inputmode="numeric" title="この臨時種別の運転日における最大本数"' : "";
-        return `<td><input type="number" min="0" ${temporaryInput} value="${val}" data-hr="${hour}" data-hr-type="${tt.id}"></td>`;
+        if (tt.isTemporary) {
+          const maximum = Math.floor(Math.max(0, Number(sched.byType[tt.id]) || 0));
+          return `<td><input type="number" min="0" step="1" inputmode="numeric" title="この臨時種別の運転日における最大本数" value="${maximum}" data-hr="${hour}" data-hr-type="${tt.id}"></td>`;
+        }
+        const regularValue = Math.max(0, Number(sched.byType[tt.id]) || 0);
+        const temporaryMaximum = Math.floor(Math.max(0, Number(sched.temporaryByType[tt.id]) || 0));
+        return `<td><input type="number" min="0" value="${regularValue}" title="通常運転の本数または配分割合" data-hr="${hour}" data-hr-type="${tt.id}"></td><td><input type="number" min="0" step="1" inputmode="numeric" value="${temporaryMaximum}" title="この種別の臨時運転日に追加する最大本数" data-hr="${hour}" data-hr-temp-type="${tt.id}"></td>`;
       })
       .join("");
 
@@ -5911,10 +5943,15 @@ document.getElementById("hourly-schedule-body").addEventListener("input", (e) =>
   if (Number.isNaN(hr)) return;
   const activeSchedule = getCurrentHourlySchedule();
   if (!activeSchedule[hr]) {
-    activeSchedule[hr] = { total: 0, byType: {} };
+    activeSchedule[hr] = { total: 0, byType: {}, temporaryByType: {} };
   }
+  activeSchedule[hr].byType ||= {};
+  activeSchedule[hr].temporaryByType ||= {};
   if (e.target.dataset.hrTotal) {
     activeSchedule[hr].total = Math.max(0, Number(e.target.value) || 0);
+  } else if (e.target.dataset.hrTempType) {
+    const value = Math.floor(Math.max(0, Number(e.target.value) || 0));
+    activeSchedule[hr].temporaryByType[e.target.dataset.hrTempType] = value;
   } else if (e.target.dataset.hrType) {
     const editedType = appData.trainTypes.find((tt) => tt.id === e.target.dataset.hrType);
     const value = editedType?.isTemporary
@@ -5957,6 +5994,7 @@ document.getElementById("btn-fill-sample-schedule").addEventListener("click", ()
       rapidCnt = rapidType ? 2 : 0;
     }
     const byType = {};
+    const temporaryByType = { ...(activeSchedule[hr]?.temporaryByType || {}) };
     const existingByType = activeSchedule[hr]?.byType || {};
     getTrainTypesForLineIds(getSelectedGenerationLineIds())
       .filter(({ tt }) => tt.isTemporary)
@@ -5967,7 +6005,8 @@ document.getElementById("btn-fill-sample-schedule").addEventListener("click", ()
     if (rapidType) byType[rapidType.id] = rapidCnt;
     activeSchedule[hr] = {
       total: localCnt + rapidCnt,
-      byType
+      byType,
+      temporaryByType
     };
   });
   renderScheduleSection();
@@ -5977,7 +6016,7 @@ document.getElementById("btn-fill-sample-schedule").addEventListener("click", ()
 document.getElementById("btn-clear-schedule").addEventListener("click", () => {
   const activeSchedule = getCurrentHourlySchedule();
   HOURS_LIST.forEach((hr) => {
-    activeSchedule[hr] = { total: 0, byType: {} };
+    activeSchedule[hr] = { total: 0, byType: {}, temporaryByType: {} };
   });
   renderScheduleSection();
   updateJsonPreviewAndSave();
