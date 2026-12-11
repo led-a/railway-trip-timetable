@@ -4756,22 +4756,25 @@ function getOdListsForCurrentDirection(type, temporary = false) {
   const targets = selectedGenerationTargets();
   const key = routeSetKey(targets);
   const singleKey = `${selectedLineIndex}:${selectedDirIndex}`;
-  type.routeSetOd ||= {};
-  if (targets.length === 1 && targets[0] === singleKey && type.directionOd?.[singleKey]) {
-    type.routeSetOd[key] = type.directionOd[singleKey];
+  const storeName = temporary ? "routeSetTemporaryOd" : "routeSetOd";
+  type[storeName] ||= {};
+  const store = type[storeName];
+
+  if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[singleKey]) {
+    store[key] = type.directionOd[singleKey];
   }
-  if (!type.routeSetOd[key]) {
-    type.routeSetOd[key] = targets.length === 1 && targets[0] === singleKey
+  if (!store[key]) {
+    store[key] = !temporary && targets.length === 1 && targets[0] === singleKey
       ? { originStations: JSON.parse(JSON.stringify(type.originStations || [])), destinationStations: JSON.parse(JSON.stringify(type.destinationStations || [])) }
       : { originStations: [], destinationStations: [] };
   }
-  if (targets.length === 1 && targets[0] === singleKey) {
+  if (!temporary && targets.length === 1 && targets[0] === singleKey) {
     type.directionOd ||= {};
-    type.directionOd[singleKey] = type.routeSetOd[key];
-    type.originStations = type.routeSetOd[key].originStations;
-    type.destinationStations = type.routeSetOd[key].destinationStations;
+    type.directionOd[singleKey] = store[key];
+    type.originStations = store[key].originStations;
+    type.destinationStations = store[key].destinationStations;
   }
-  return type.routeSetOd[key];
+  return store[key];
 }
 
 function syncOppositeOd(type, temporary = false) {
@@ -4782,16 +4785,18 @@ function syncOppositeOd(type, temporary = false) {
   const line = appData.lines[lIdx];
   if (!line || line.directions.length !== 2) return;
   const oppKey = `${lIdx}:${1 - dIdx}`;
-  const current = getOdListsForCurrentDirection(type);
-  type.routeSetOd ||= {};
-  type.routeSetOd[oppKey] = {
+  const current = getOdListsForCurrentDirection(type, temporary);
+  const storeName = temporary ? "routeSetTemporaryOd" : "routeSetOd";
+  type[storeName] ||= {};
+  type[storeName][oppKey] = {
     originStations: JSON.parse(JSON.stringify(current.destinationStations)),
     destinationStations: JSON.parse(JSON.stringify(current.originStations))
   };
-  type.directionOd ||= {};
-  type.directionOd[oppKey] = type.routeSetOd[oppKey];
+  if (!temporary) {
+    type.directionOd ||= {};
+    type.directionOd[oppKey] = type[storeName][oppKey];
+  }
 }
-
 function renderScheduleSection() {
   const genDirsBox = document.getElementById("gen-target-dirs");
   const existingCheckboxes = genDirsBox.querySelectorAll("input[type='checkbox']");
@@ -6037,7 +6042,7 @@ document.getElementById("btn-copy-od-to-all-types").addEventListener("click", ()
     const destOd = getOdListsForCurrentDirection(tt, Boolean(document.getElementById("od-temporary-mode")?.checked));
     destOd.originStations = JSON.parse(JSON.stringify(srcOd.originStations));
     destOd.destinationStations = JSON.parse(JSON.stringify(srcOd.destinationStations));
-    tt.originStations = destOd.originStations; tt.destinationStations = destOd.destinationStations;
+    if (!document.getElementById("od-temporary-mode")?.checked) { tt.originStations = destOd.originStations; tt.destinationStations = destOd.destinationStations; }
     syncOppositeOd(tt, Boolean(document.getElementById("od-temporary-mode")?.checked));
   });
   renderScheduleSection();
@@ -6058,11 +6063,11 @@ document.getElementById("btn-add-origin").addEventListener("click", () => {
 document.getElementById("btn-add-dest").addEventListener("click", () => {
   const activeOdType = appData.trainTypes[selectedOdTypeIndex];
   if (!activeOdType) return;
-  const od = getOdListsForCurrentDirection(activeOdType);
+  const od = getOdListsForCurrentDirection(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
   const currentLine = appData.lines[selectedLineIndex];
   const routeStations = selectedRouteStations();
   const lastSt = routeStations[routeStations.length - 1] || currentLine?.stations[currentLine.stations.length - 1]?.name || "小田原";
-  od.destinationStations.push({ station: lastSt, weight: 50 }); syncOppositeOd(activeOdType);
+  od.destinationStations.push({ station: lastSt, weight: 50 }); syncOppositeOd(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
   renderScheduleSection();
   updateJsonPreviewAndSave();
 });
@@ -6072,17 +6077,17 @@ document.getElementById("origin-list-container").addEventListener("input", (e) =
   const field = e.target.dataset.origField;
   const activeOdType = appData.trainTypes[selectedOdTypeIndex];
   if (idx === undefined || !field || !activeOdType) return;
-  const od = getOdListsForCurrentDirection(activeOdType); const item = od.originStations[Number(idx)];
+  const od = getOdListsForCurrentDirection(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked)); const item = od.originStations[Number(idx)];
   if (!item) return;
   item[field] = field === "weight" ? Number(e.target.value) : cleanStationName(e.target.value);
-  syncOppositeOd(activeOdType);
+  syncOppositeOd(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
   updateJsonPreviewAndSave();
 });
 
 document.getElementById("origin-list-container").addEventListener("click", (e) => {
   const activeOdType = appData.trainTypes[selectedOdTypeIndex];
   if (e.target.dataset.delOrig !== undefined && activeOdType) {
-    getOdListsForCurrentDirection(activeOdType).originStations.splice(Number(e.target.dataset.delOrig), 1); syncOppositeOd(activeOdType);
+    getOdListsForCurrentDirection(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked)).originStations.splice(Number(e.target.dataset.delOrig), 1); syncOppositeOd(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
     renderScheduleSection();
     updateJsonPreviewAndSave();
   }
@@ -6093,17 +6098,17 @@ document.getElementById("dest-list-container").addEventListener("input", (e) => 
   const field = e.target.dataset.destField;
   const activeOdType = appData.trainTypes[selectedOdTypeIndex];
   if (idx === undefined || !field || !activeOdType) return;
-  const od = getOdListsForCurrentDirection(activeOdType); const item = od.destinationStations[Number(idx)];
+  const od = getOdListsForCurrentDirection(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked)); const item = od.destinationStations[Number(idx)];
   if (!item) return;
   item[field] = field === "weight" ? Number(e.target.value) : cleanStationName(e.target.value);
-  syncOppositeOd(activeOdType);
+  syncOppositeOd(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
   updateJsonPreviewAndSave();
 });
 
 document.getElementById("dest-list-container").addEventListener("click", (e) => {
   const activeOdType = appData.trainTypes[selectedOdTypeIndex];
   if (e.target.dataset.delDest !== undefined && activeOdType) {
-    getOdListsForCurrentDirection(activeOdType).destinationStations.splice(Number(e.target.dataset.delDest), 1); syncOppositeOd(activeOdType);
+    getOdListsForCurrentDirection(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked)).destinationStations.splice(Number(e.target.dataset.delDest), 1); syncOppositeOd(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
     renderScheduleSection();
     updateJsonPreviewAndSave();
   }
