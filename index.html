@@ -1472,6 +1472,10 @@ td input[data-field="name"] {
           <button type="button" id="btn-copy-od-to-all-types" class="btn-small" title="現在表示中の始発・終着設定を全種別にコピー">全種別へコピー</button>
         </div>
 
+        <div class="form-group" style="margin:8px 0;">
+          <label style="display:flex;align-items:center;gap:7px;"><input type="checkbox" id="od-temporary-mode"> 臨時列車専用の始発駅・終着駅割合を設定する</label>
+          <p style="font-size:.7rem;color:var(--text-sub);">チェックすると、通常列車の設定とは別に、臨時列車だけに適用する始発駅・終着駅と割合を設定できます。</p>
+        </div>
         <div id="od-type-tabs" class="type-pill-tabs"></div>
 
         <p style="font-size:0.72rem;color:var(--text-sub);margin-bottom:8px;">
@@ -3195,10 +3199,10 @@ function generateRandomTimetable(appendMode = false) {
       let chosenInitialPattern = null;
       if (availablePatterns.length) chosenInitialPattern = pickWeightedItem(availablePatterns.map(pattern => ({ pattern, weight: Math.max(0, Number(pattern.prob) || 0) })), "weight")?.pattern || null;
 
-      const validOrigins = (initialTypeObj.originStations || []).filter(
+      const validOrigins = (getOdListsForCurrentDirection(initialTypeObj, isTemporaryInstance).originStations || []).filter(
         (item) => cleanStationName(item.station) && Number(item.weight) > 0
       );
-      const validDests = (initialTypeObj.destinationStations || []).filter(
+      const validDests = (getOdListsForCurrentDirection(initialTypeObj, isTemporaryInstance).destinationStations || []).filter(
         (item) => cleanStationName(item.station) && Number(item.weight) > 0
       );
 
@@ -4748,7 +4752,7 @@ function syncOppositeStopPatterns(type) {
   type.routeSetStopPatterns[oppKey] = current.map(p => ({ ...p, origin: p.destination || "", destination: p.origin || "", stations: [...(p.stations || [])].reverse() }));
 }
 
-function getOdListsForCurrentDirection(type) {
+function getOdListsForCurrentDirection(type, temporary = false) {
   const targets = selectedGenerationTargets();
   const key = routeSetKey(targets);
   const singleKey = `${selectedLineIndex}:${selectedDirIndex}`;
@@ -4770,7 +4774,7 @@ function getOdListsForCurrentDirection(type) {
   return type.routeSetOd[key];
 }
 
-function syncOppositeOd(type) {
+function syncOppositeOd(type, temporary = false) {
   if (!document.getElementById("chk-auto-dir-sync")?.checked) return;
   const targets = selectedGenerationTargets();
   if (targets.length !== 1) return;
@@ -4816,7 +4820,7 @@ function renderScheduleSection() {
     selectedOdTypeIndex = visibleTypes[0].globalIndex;
   }
   const activeOdType = visibleTypes.length > 0 ? appData.trainTypes[selectedOdTypeIndex] : null;
-  const odLists = activeOdType ? getOdListsForCurrentDirection(activeOdType) : { originStations: [], destinationStations: [] };
+  const temporaryOdMode = Boolean(document.getElementById("od-temporary-mode")?.checked);\n  const odLists = activeOdType ? getOdListsForCurrentDirection(activeOdType, temporaryOdMode) : { originStations: [], destinationStations: [] };
 
   const tabsBox = document.getElementById("od-type-tabs");
   tabsBox.innerHTML = "";
@@ -6001,6 +6005,11 @@ document.getElementById("tcc-list").addEventListener("click", (e) => {
   el.addEventListener("input", () => updateJsonPreviewAndSave());
 });
 
+document.getElementById("od-temporary-mode").addEventListener("change", () => {
+  renderScheduleSection();
+  updateJsonPreviewAndSave();
+});
+
 document.getElementById("od-type-tabs").addEventListener("click", (e) => {
   const btn = e.target.closest(".type-pill-btn");
   if (!btn || btn.dataset.odTypeIdx === undefined) return;
@@ -6021,15 +6030,15 @@ document.getElementById("gen-target-dirs").addEventListener("change", () => {
 document.getElementById("btn-copy-od-to-all-types").addEventListener("click", () => {
   const srcType = appData.trainTypes[selectedOdTypeIndex];
   if (!srcType) return;
-  const srcOd = getOdListsForCurrentDirection(srcType);
+  const srcOd = getOdListsForCurrentDirection(srcType, Boolean(document.getElementById("od-temporary-mode")?.checked));
   const visibleTypes = getTrainTypesForLineIds(getSelectedGenerationLineIds());
   visibleTypes.forEach(({ tt, globalIndex }) => {
     if (globalIndex === selectedOdTypeIndex) return;
-    const destOd = getOdListsForCurrentDirection(tt);
+    const destOd = getOdListsForCurrentDirection(tt, Boolean(document.getElementById("od-temporary-mode")?.checked));
     destOd.originStations = JSON.parse(JSON.stringify(srcOd.originStations));
     destOd.destinationStations = JSON.parse(JSON.stringify(srcOd.destinationStations));
     tt.originStations = destOd.originStations; tt.destinationStations = destOd.destinationStations;
-    syncOppositeOd(tt);
+    syncOppositeOd(tt, Boolean(document.getElementById("od-temporary-mode")?.checked));
   });
   renderScheduleSection();
   updateJsonPreviewAndSave();
@@ -6038,10 +6047,10 @@ document.getElementById("btn-copy-od-to-all-types").addEventListener("click", ()
 document.getElementById("btn-add-origin").addEventListener("click", () => {
   const activeOdType = appData.trainTypes[selectedOdTypeIndex];
   if (!activeOdType) return;
-  const od = getOdListsForCurrentDirection(activeOdType);
+  const od = getOdListsForCurrentDirection(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
   const currentLine = appData.lines[selectedLineIndex];
   const firstSt = selectedRouteStations()[0] || currentLine?.stations[0]?.name || "東京";
-  od.originStations.push({ station: firstSt, weight: 50 }); syncOppositeOd(activeOdType);
+  od.originStations.push({ station: firstSt, weight: 50 }); syncOppositeOd(activeOdType, Boolean(document.getElementById("od-temporary-mode")?.checked));
   renderScheduleSection();
   updateJsonPreviewAndSave();
 });
