@@ -207,9 +207,34 @@ th {
   z-index: 1;
 }
 td input[type="text"], td input[type="number"], td select {
+  box-sizing: border-box;
   width: 100%;
-  padding: 4px 5px;
+  min-width: 0;
+  padding: 5px 6px;
   font-size: 0.76rem;
+}
+#station-rule-table table,
+#temp-station-rule-section table {
+  min-width: 560px;
+  table-layout: fixed;
+}
+#station-rule-table th:nth-child(1),
+#temp-station-rule-section th:nth-child(1) { width: 24%; }
+#station-rule-table th:nth-child(2),
+#temp-station-rule-section th:nth-child(2) { width: 25%; }
+#station-rule-table th:nth-child(3),
+#temp-station-rule-section th:nth-child(3) { width: 34%; }
+#station-rule-table th:nth-child(4),
+#temp-station-rule-section th:nth-child(4) { width: 17%; }
+#station-rule-table td:nth-child(1),
+#station-rule-table td:nth-child(2),
+#temp-station-rule-section td:nth-child(1),
+#temp-station-rule-section td:nth-child(2) {
+  white-space: nowrap;
+}
+#station-rule-table td select,
+#temp-station-rule-section td select {
+  min-width: 0;
 }
 td input[data-field="name"] {
   min-width: 108px;
@@ -4486,10 +4511,23 @@ function renderTrainTypeEditor() {
   document.getElementById("station-rule-table").style.display = currentType.stopMethod === "patterns" ? "none" : "block";
   document.getElementById("btn-type-all-stop").style.display = currentType.stopMethod === "patterns" ? "none" : "inline-block";
   document.getElementById("btn-type-all-pass").style.display = currentType.stopMethod === "patterns" ? "none" : "inline-block";
-  const connectedStations = [...new Map(currentType.lineIds.flatMap(id => {
+  // 停車ルール一覧は、複数路線を選択していても各路線の「下り」方向に統一して表示する。
+  // 駅マスタの並びが上り基準になっている路線も、下り方向の駅順に揃える。
+  const connectedStationMap = new Map();
+  currentType.lineIds.forEach((id) => {
     const line = appData.lines.find(item => item.id === id);
-    return (line?.stations || []).map(st => [normalizeStationName(st.name), { ...st, name: cleanStationName(st.name), lineId: line.id, lineName: line.name }]);
-  })).values()];
+    if (!line) return;
+    const downIndex = Math.max(0, line.directions?.findIndex(dir => /下り|外回り|\\bdown\\b/i.test(dir?.name || "")) ?? 0);
+    const orderedStations = directionStationsFor(line, downIndex);
+    orderedStations.forEach(st => {
+      const name = cleanStationName(st.name);
+      const key = normalizeStationName(name);
+      if (name && !connectedStationMap.has(key)) {
+        connectedStationMap.set(key, { ...st, name, lineId: line.id, lineName: line.name });
+      }
+    });
+  });
+  const connectedStations = [...connectedStationMap.values()];
   document.getElementById("type-stops-title").textContent = `「${currentType.name}」の停車駅設定（対象 ${connectedStations.length}駅）`;
 
   tbody.innerHTML = "";
