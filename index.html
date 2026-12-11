@@ -2627,7 +2627,7 @@ function getStationGraphPathForTargets(targetValues, originName, destinationName
     const line = appData.lines[lineIndex];
     if (!line) return;
     const direction = line.directions?.[directionIndex] || line.directions?.[0] || { id: "dir_down", name: "下り" };
-    const ordered = getOrderedStationsForDirection(line, direction);
+    const ordered = directionStationsFor(line, directionIndex);
     const nodes = ordered.map(st => ({
       ...st, name: cleanStationName(st.name), lineId: line.id, lineName: line.name
     }));
@@ -3092,7 +3092,7 @@ function generateRandomTimetable(appendMode = false) {
     const line = appData.lines[li];
     if (!line) return [];
     const dir = line.directions?.[di] || line.directions?.[0] || { id: "dir_down", name: "下り" };
-    return getOrderedStationsForDirection(line, dir).map(st => {
+    return directionStationsFor(line, di).map(st => {
       const clean = cleanStationName(st.name);
       return [normalizeStationName(clean), { ...st, name: clean, lineId: line.id, lineName: line.name }];
     });
@@ -4710,7 +4710,7 @@ function selectedRouteStations() {
     const line = appData.lines[lIdx];
     const dir = line?.directions?.[dIdx];
     if (!line) return;
-    const ordered = getOrderedStationsForDirection(line, dir || line.directions[0] || { id: "dir_down", name: "下り" });
+    const ordered = directionStationsFor(line, dIdx);
     ordered.forEach(st => { const name = cleanStationName(st.name); if (name && !names.includes(name)) names.push(name); });
   });
   return names;
