@@ -2077,19 +2077,27 @@ function getCurrentHourlySchedule() {
   }
   const key = routeSetKey(selectedGenerationTargets());
   if (!appData.hourlyScheduleByRouteSet[key]) {
-    const cloned = {};
-    HOURS_LIST.forEach((hr) => {
-      const legacy = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
-      cloned[hr] = legacy
-        ? {
-            total: Math.max(0, Number(legacy.total) || 0),
-            byType: JSON.parse(JSON.stringify(legacy.byType || {})),
-            temporaryByType: JSON.parse(JSON.stringify(legacy.temporaryByType || {})),
-            ...(legacy.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(legacy.temporaryMax) || 0) } : {})
-          }
-        : { total: 0, byType: {}, temporaryByType: {} };
-    });
-    appData.hourlyScheduleByRouteSet[key] = cloned;
+    const oppositeTargets = getOppositeGenerationTargets();
+    const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
+    const oppositeSchedule = oppositeKey && appData.hourlyScheduleByRouteSet[oppositeKey];
+    if (oppositeSchedule) {
+      // 時間帯・種別ごとの本数配分は方向を反転しても維持する。
+      appData.hourlyScheduleByRouteSet[key] = JSON.parse(JSON.stringify(oppositeSchedule));
+    } else {
+      const cloned = {};
+      HOURS_LIST.forEach((hr) => {
+        const legacy = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
+        cloned[hr] = legacy
+          ? {
+              total: Math.max(0, Number(legacy.total) || 0),
+              byType: JSON.parse(JSON.stringify(legacy.byType || {})),
+              temporaryByType: JSON.parse(JSON.stringify(legacy.temporaryByType || {})),
+              ...(legacy.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(legacy.temporaryMax) || 0) } : {})
+            }
+          : { total: 0, byType: {}, temporaryByType: {} };
+      });
+      appData.hourlyScheduleByRouteSet[key] = cloned;
+    }
   }
   return appData.hourlyScheduleByRouteSet[key];
 }
@@ -4750,6 +4758,20 @@ function selectedGenerationTargets() {
 
 function routeSetKey(targets) { return targets.slice().sort().join("|"); }
 
+// 選択中の路線セットと同じ路線の反対方向セットを求める。
+// 全路線が上下2方向を持つ場合だけ対応付け、複数路線セットにも対応する。
+function getOppositeGenerationTargets(targets = selectedGenerationTargets()) {
+  if (!Array.isArray(targets) || targets.length === 0) return null;
+  const opposite = [];
+  for (const value of targets) {
+    const [lineIndex, directionIndex] = String(value).split(":").map(Number);
+    const line = appData.lines[lineIndex];
+    if (!line || line.directions?.length !== 2 || !line.directions[1 - directionIndex]) return null;
+    opposite.push(`${lineIndex}:${1 - directionIndex}`);
+  }
+  return opposite;
+}
+
 function selectedRouteStations() {
   const targets = selectedGenerationTargets();
   const chain = getConnectedStationsForTargets(targets);
@@ -4810,9 +4832,26 @@ function getOdListsForCurrentDirection(type, temporary = false) {
     store[key] = type.directionOd[singleKey];
   }
   if (!store[key]) {
-    store[key] = !temporary && targets.length === 1 && targets[0] === singleKey
-      ? { originStations: JSON.parse(JSON.stringify(type.originStations || [])), destinationStations: JSON.parse(JSON.stringify(type.destinationStations || [])) }
-      : { originStations: [], destinationStations: [] };
+    const oppositeTargets = getOppositeGenerationTargets(targets);
+    const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
+    const oppositeLists = oppositeKey ? store[oppositeKey] : null;
+    if (oppositeLists) {
+      // 上下反転時は始発と終着の割合を入れ替えて引き継ぐ。
+      store[key] = {
+        originStations: JSON.parse(JSON.stringify(oppositeLists.destinationStations || [])),
+        destinationStations: JSON.parse(JSON.stringify(oppositeLists.originStations || []))
+      };
+    } else if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[`${targets[0]}`]) {
+      const saved = type.directionOd[targets[0]];
+      store[key] = {
+        originStations: JSON.parse(JSON.stringify(saved.originStations || [])),
+        destinationStations: JSON.parse(JSON.stringify(saved.destinationStations || []))
+      };
+    } else {
+      store[key] = !temporary && targets.length === 1 && targets[0] === singleKey
+        ? { originStations: JSON.parse(JSON.stringify(type.originStations || [])), destinationStations: JSON.parse(JSON.stringify(type.destinationStations || [])) }
+        : { originStations: [], destinationStations: [] };
+    }
   }
   if (!temporary && targets.length === 1 && targets[0] === singleKey) {
     type.directionOd ||= {};
