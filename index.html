@@ -4868,41 +4868,64 @@ function getOdListsForCurrentDirection(type, temporary = false) {
     (Array.isArray(lists.originStations) && lists.originStations.length > 0) ||
     (Array.isArray(lists.destinationStations) && lists.destinationStations.length > 0)
   ));
-  const cloneLists = (lists) => ({
-    originStations: JSON.parse(JSON.stringify(lists?.originStations || [])),
-    destinationStations: JSON.parse(JSON.stringify(lists?.destinationStations || []))
+  const cloneLists = (lists, reverse = false) => ({
+    originStations: JSON.parse(JSON.stringify(reverse ? (lists?.destinationStations || []) : (lists?.originStations || []))),
+    destinationStations: JSON.parse(JSON.stringify(reverse ? (lists?.originStations || []) : (lists?.destinationStations || [])))
   });
+  const parseTargets = (savedKey) => String(savedKey).split("|").filter(Boolean).map((value) => {
+    const [lineIndex, directionIndex] = value.split(":").map(Number);
+    return { lineIndex, directionIndex };
+  }).filter((item) => Number.isInteger(item.lineIndex) && Number.isInteger(item.directionIndex));
+  const targetMap = new Map(targets.map((value) => {
+    const [lineIndex, directionIndex] = value.split(":").map(Number);
+    return [lineIndex, directionIndex];
+  }));
+
   if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[singleKey]) {
     store[key] = type.directionOd[singleKey];
   }
-  const oppositeTargets = getOppositeGenerationTargets(targets);
-  const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
-  const oppositeLists = oppositeKey ? (store[oppositeKey] || (!temporary ? type.directionOd?.[oppositeKey] : null)) : null;
+
   let currentLists = store[key];
-  if (!hasOdData(currentLists) && hasOdData(oppositeLists)) {
-    currentLists = {
-      originStations: JSON.parse(JSON.stringify(oppositeLists.destinationStations || [])),
-      destinationStations: JSON.parse(JSON.stringify(oppositeLists.originStations || []))
-    };
-    store[key] = currentLists;
-  }
   if (!hasOdData(currentLists)) {
-    const typeLineIndexes = new Set((type.lineIds || []).map((id) =>
-      appData.lines.findIndex((line) => line.id === id)
-    ).filter((index) => index >= 0));
-    const selectedIndexes = new Set(targets.map((value) => Number(value.split(":")[0])));
-    const candidates = Object.entries(store).filter(([savedKey, lists]) => {
-      if (!hasOdData(lists)) return false;
-      const savedTargets = savedKey.split("|").filter(Boolean);
-      if (savedTargets.length === 0) return false;
-      const savedIndexes = savedTargets.map((value) => Number(value.split(":")[0]));
-      return savedIndexes.every((index) => selectedIndexes.has(index) && typeLineIndexes.has(index));
-    }).sort((a, b) => b[0].split("|").length - a[0].split("|").length);
-    if (candidates.length > 0) {
-      currentLists = cloneLists(candidates[0][1]);
+    const oppositeTargets = getOppositeGenerationTargets(targets);
+    const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
+    const oppositeLists = oppositeKey
+      ? (store[oppositeKey] || (!temporary ? type.directionOd?.[oppositeKey] : null))
+      : null;
+    if (hasOdData(oppositeLists)) {
+      currentLists = cloneLists(oppositeLists, true);
       store[key] = currentLists;
     }
   }
+
+  // 複数路線の方向チェックは1つずつ切り替わるため、
+  // 切替途中の混在方向セットを経由しても、同じ路線構成の保存済み設定を探す。
+  if (!hasOdData(currentLists)) {
+    const selectedIndexes = [...targetMap.keys()].sort((a, b) => a - b);
+    const typeLineIndexes = new Set((type.lineIds || []).map((id) =>
+      appData.lines.findIndex((line) => line.id === id)
+    ).filter((index) => index >= 0));
+    const candidates = Object.entries(store).map(([savedKey, lists]) => {
+      const savedTargets = parseTargets(savedKey);
+      if (!hasOdData(lists) || savedTargets.length !== targets.length) return null;
+      const savedMap = new Map(savedTargets.map((item) => [item.lineIndex, item.directionIndex]));
+      const savedIndexes = [...savedMap.keys()].sort((a, b) => a - b);
+      if (savedIndexes.some((index, i) => index !== selectedIndexes[i] || !typeLineIndexes.has(index))) return null;
+      const sameDirection = selectedIndexes.every((index) => savedMap.get(index) === targetMap.get(index));
+      const reverseDirection = selectedIndexes.every((index) => {
+        const line = appData.lines[index];
+        return line?.directions?.length === 2 &&
+          savedMap.get(index) === 1 - targetMap.get(index);
+      });
+      if (!sameDirection && !reverseDirection) return null;
+      return { lists, reverse: reverseDirection, score: sameDirection ? 2 : 1 };
+    }).filter(Boolean).sort((a, b) => b.score - a.score);
+    if (candidates.length > 0) {
+      currentLists = cloneLists(candidates[0].lists, candidates[0].reverse);
+      store[key] = currentLists;
+    }
+  }
+
   if (!currentLists) {
     if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[targets[0]]) {
       currentLists = cloneLists(type.directionOd[targets[0]]);
@@ -4913,6 +4936,7 @@ function getOdListsForCurrentDirection(type, temporary = false) {
     }
     store[key] = currentLists;
   }
+
   if (!temporary && targets.length === 1 && targets[0] === singleKey) {
     type.directionOd ||= {};
     type.directionOd[singleKey] = store[key];
