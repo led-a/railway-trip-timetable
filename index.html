@@ -236,6 +236,30 @@ td input[type="text"], td input[type="number"], td select {
 #temp-station-rule-section td select {
   min-width: 0;
 }
+
+/* PCでは時間帯テーブルを広くし、時間帯列を横スクロール中も固定する */
+@media (min-width: 769px) {
+  .hourly-schedule-wrap {
+    max-height: 560px !important;
+  }
+  #hourly-schedule-table {
+    width: max-content;
+    min-width: 100%;
+  }
+  #hourly-schedule-table th:first-child,
+  #hourly-schedule-table td:first-child {
+    position: sticky;
+    left: 0;
+    min-width: 74px;
+    background: #fff;
+    z-index: 2;
+    box-shadow: 1px 0 0 var(--border-color);
+  }
+  #hourly-schedule-table thead th:first-child {
+    background: var(--panel-bg);
+    z-index: 4;
+  }
+}
 td input[data-field="name"] {
   min-width: 108px;
 }
@@ -1575,8 +1599,8 @@ td input[data-field="name"] {
         <span style="font-size:0.73rem;color:var(--text-sub);">※通常本数と臨時最大本数がともに0の時間帯は生成されません</span>
       </div>
       <p style="font-size:0.73rem;color:var(--text-sub);margin:0 0 7px;">通常種別は「通常本数・割合」と「臨時最大本数」を別々に入力できます。臨時最大本数は、その種別の臨時運転日に追加する1時間あたりの上限です。臨時種別に設定した場合は、従来どおりその列の本数すべてが臨時列車になります。</p>
-      <div class="table-wrap" style="max-height:340px;background:#fff;">
-        <table>
+      <div class="table-wrap hourly-schedule-wrap" style="max-height:340px;background:#fff;">
+        <table id="hourly-schedule-table">
           <thead id="hourly-schedule-head"></thead>
           <tbody id="hourly-schedule-body"></tbody>
         </table>
@@ -6165,12 +6189,25 @@ document.getElementById("btn-clear-schedule").addEventListener("click", () => {
   updateJsonPreviewAndSave();
 });
 
+function runTimetableGeneration(appendMode) {
+  const statusEl = document.getElementById("generate-status");
+  statusEl.classList.remove("status-warn");
+  statusEl.textContent = "時刻表を生成しています…";
+  try {
+    generateRandomTimetable(appendMode);
+  } catch (error) {
+    console.error("時刻表の自動生成に失敗しました:", error);
+    statusEl.classList.add("status-warn");
+    statusEl.textContent = "時刻表の自動生成中にエラーが発生しました。設定内容を確認してください。\n詳細: " + (error && error.message ? error.message : error);
+  }
+}
+
 document.getElementById("btn-generate-replace").addEventListener("click", () => {
-  generateRandomTimetable(false);
+  runTimetableGeneration(false);
 });
 
 document.getElementById("btn-generate-append").addEventListener("click", () => {
-  generateRandomTimetable(true);
+  runTimetableGeneration(true);
 });
 
 document.getElementById("btn-clear-generated-trains").addEventListener("click", () => {
