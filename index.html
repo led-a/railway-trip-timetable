@@ -1307,7 +1307,7 @@ td input[data-field="name"] {
           <input type="number" id="type-operating-day-rate" min="0" max="100" step="1" value="10" disabled>
         </div>
       </div>
-      <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">臨時列車はゲーム内の年間365日から指定割合に応じて運転日をランダム抽選します。臨時最大本数は、下の時間帯別テーブルで設定します。</p>
+      <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">臨時列車はゲーム内の年間365日から指定割合に応じて運転日をランダム抽選します。臨時種別ごとの最大本数は、下の時間帯別テーブルで設定します。</p>
       <p style="font-size:0.72rem;color:var(--text-sub);margin:-3px 0 8px;">車両タイプで乗車中の体力消耗・疲労の増え方が変わります。観光型は新しい駅に着いたときの満足度が少し上がります。種別変更後は変更先の車両タイプに切り替わります。</p>
 
       <div class="form-group" style="margin-bottom:8px;">
@@ -1975,6 +1975,7 @@ function getSelectedGenerationLineIds() {
 
 function migrateLegacyTemporaryMaximum(schedule, visibleTypes) {
   if (!schedule || !Object.prototype.hasOwnProperty.call(schedule, "temporaryMax")) return;
+  if (!schedule.byType || typeof schedule.byType !== "object") schedule.byType = {};
   const temporaryTypes = visibleTypes.filter(({ tt }) => Boolean(tt.isTemporary));
   if (temporaryTypes.length === 0) return;
 
@@ -3398,7 +3399,7 @@ function generateRandomTimetable(appendMode = false) {
   if (totalTemporaryPlanned > 0) {
     const temporaryDetails = targetTrainTypes
       .filter((tt) => tt.isTemporary && (plannedTemporaryByType.get(tt.id) || 0) > 0)
-      .map((tt) => `${tt.name}: 最大合計 ${plannedTemporaryByType.get(tt.id)} 本、生成 ${generatedTemporaryByType.get(tt.id) || 0} 本`);
+      .map((tt) => `${tt.name}: 時間帯別最大本数の合計 ${plannedTemporaryByType.get(tt.id)} 本、生成 ${generatedTemporaryByType.get(tt.id) || 0} 本`);
     msg += `\n臨時列車は種別ごとに設定された時間帯別最大本数から、合計 ${totalTemporaryGenerated} 本を生成しました。`;
     if (temporaryDetails.length) msg += `\n${temporaryDetails.join(" ／ ")}`;
     msg += "\n運転日はゲーム内で種別ごとに年間割合に応じて抽選されます。";
