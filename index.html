@@ -4920,6 +4920,50 @@ function syncOppositeOd(type, temporary = false) {
     type.directionOd[oppKey] = type[storeName][oppKey];
   }
 }
+let lastRenderedGenerationTargets = null;
+
+function preserveHourlyScheduleWhenSwitchingDirection(previousTargets, nextTargets) {
+  if (!Array.isArray(previousTargets) || !Array.isArray(nextTargets) ||
+      previousTargets.length === 0 || nextTargets.length === 0) return;
+  const opposite = getOppositeGenerationTargets(previousTargets);
+  if (!opposite || routeSetKey(opposite) !== routeSetKey(nextTargets)) return;
+
+  const store = appData.hourlyScheduleByRouteSet ||= {};
+  const lineKey = (targets) => {
+    const indexes = [...new Set(targets.map((value) => Number(String(value).split(":")[0]))
+      .filter(Number.isInteger))].sort((a, b) => a - b);
+    return `lines:${indexes.join("|")}`;
+  };
+  const hasData = (schedule) => Boolean(schedule && HOURS_LIST.some((hr) => {
+    const row = schedule[hr] || schedule[String(hr)];
+    return row && (
+      Number(row.total) > 0 ||
+      Object.values(row.byType || {}).some((value) => Number(value) > 0) ||
+      Object.values(row.temporaryByType || {}).some((value) => Number(value) > 0)
+    );
+  }));
+  const sourceKey = lineKey(previousTargets);
+  const destinationKey = lineKey(nextTargets);
+  if (sourceKey === destinationKey) return;
+
+  let source = store[sourceKey];
+  if (!hasData(source)) {
+    const indexes = previousTargets.map((value) => Number(String(value).split(":")[0]));
+    const matching = Object.entries(store).find(([key, schedule]) => {
+      if (!hasData(schedule) || key.startsWith("lines:")) return false;
+      const savedIndexes = key.split("|").map((part) => Number(String(part).split(":")[0]));
+      return savedIndexes.length === indexes.length &&
+        [...new Set(savedIndexes)].sort((a, b) => a - b).join("|") ===
+        [...new Set(indexes)].sort((a, b) => a - b).join("|");
+    });
+    if (matching) source = matching[1];
+  }
+
+  if (hasData(source) && !hasData(store[destinationKey])) {
+    store[destinationKey] = JSON.parse(JSON.stringify(source));
+  }
+}
+
 function renderScheduleSection() {
   const genDirsBox = document.getElementById("gen-target-dirs");
   const existingCheckboxes = genDirsBox.querySelectorAll("input[type='checkbox']");
@@ -5080,6 +5124,7 @@ function renderScheduleSection() {
     `;
     tbody.appendChild(tr);
   });
+  lastRenderedGenerationTargets = selectedGenerationTargets().slice();
 }
 
 function renderAll() {
@@ -6148,8 +6193,12 @@ document.getElementById("od-type-tabs").addEventListener("click", (e) => {
 });
 
 document.getElementById("gen-target-dirs").addEventListener("change", () => {
+  const nextTargets = selectedGenerationTargets();
+  const previousTargets = lastRenderedGenerationTargets ||
+    appData.uiOptions?.generationTargets || [];
+  preserveHourlyScheduleWhenSwitchingDirection(previousTargets, nextTargets);
   if (appData.uiOptions) {
-    appData.uiOptions.generationTargets = selectedGenerationTargets();
+    appData.uiOptions.generationTargets = nextTargets;
   }
   renderTrainTypeEditor();
   renderScheduleSection();
