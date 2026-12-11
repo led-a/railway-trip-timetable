@@ -3027,6 +3027,17 @@ function applyGeneratedOvertaking(trains) {
     sec(b.stops?.[0]?.departure || b.stops?.[0]?.arrival || "00:00:00")
   );
 
+  // 列車ごとの駅検索表を先に作り、列車同士の比較中に停車駅配列を毎回検索しない。
+  const stopLookups = ordered.map(train => {
+    const byStation = new Map();
+    (train.stops || []).forEach((stop, index) => {
+      if (!stop.arrival || !stop.departure) return;
+      const key = normalizeStationName(stop.name);
+      if (!byStation.has(key)) byStation.set(key, { stop, index });
+    });
+    return byStation;
+  });
+
   for (let i = 0; i < ordered.length; i++) {
     const faster = ordered[i];
     const fastRank = ranks.get(faster.type) ?? 0;
@@ -3034,23 +3045,21 @@ function applyGeneratedOvertaking(trains) {
       const slower = ordered[j];
       if (fastRank <= (ranks.get(slower.type) ?? 0)) continue;
 
+      const slowerStops = slower.stops || [];
+      const slowerLookup = stopLookups[j];
       for (const fastStop of faster.stops || []) {
         if (!fastStop.arrival) continue;
-        const slowStop = (slower.stops || []).find(stop =>
-          normalizeStationName(stop.name) === normalizeStationName(fastStop.name) &&
-          stop.arrival && stop.departure
-        );
-        if (!slowStop) continue;
+        const match = slowerLookup.get(normalizeStationName(fastStop.name));
+        if (!match) continue;
+        const slowStop = match.stop;
         const fastArrival = sec(fastStop.arrival);
         const slowDeparture = sec(slowStop.departure);
         if (fastArrival < sec(slowStop.arrival) || fastArrival >= slowDeparture) continue;
 
         const delay = fastArrival + buffer - slowDeparture;
         if (delay <= 0) continue;
-        let shift = false;
-        for (const stop of slower.stops || []) {
-          if (stop === slowStop) shift = true;
-          if (!shift) continue;
+        for (let k = match.index; k < slowerStops.length; k++) {
+          const stop = slowerStops[k];
           if (stop.arrival) stop.arrival = fmt(sec(stop.arrival) + delay);
           if (stop.departure) stop.departure = fmt(sec(stop.departure) + delay);
         }
@@ -3058,7 +3067,6 @@ function applyGeneratedOvertaking(trains) {
     }
   }
 }
-
 function generateRandomTimetable(appendMode = false) {
   const statusEl = document.getElementById("generate-status");
   statusEl.classList.remove("status-warn");
@@ -3338,8 +3346,7 @@ function generateRandomTimetable(appendMode = false) {
         let changedHere = false;
 
         if (rIdx > 0 && rIdx < routeStations.length - 1) {
-          const matchedCandidate = appData.typeChangeCandidates.find((cand) => {
-            if (normalizeStationName(cand.station) !== stNorm) return false;
+          const matchedCandidate = (typeChangeCandidatesByStation.get(stNorm) || []).find((cand) => {
             if (cand.fromTypeId !== "ANY" && cand.fromTypeId !== activeTypeObj.id) return false;
             if (cand.toTypeId === activeTypeObj.id) return false;
             return true;
