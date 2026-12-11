@@ -2566,6 +2566,52 @@ function getConnectedStations(lineIds) {
   return chain;
 }
 
+function getStationGraphPathForTargets(targetValues, originName, destinationName) {
+  const graph = new Map();
+  const addNode = (station) => {
+    const key = normalizeStationName(station.name);
+    if (!graph.has(key)) graph.set(key, { station, next: [] });
+    return graph.get(key);
+  };
+  targetValues.forEach(value => {
+    const [lineIndex, directionIndex] = value.split(":").map(Number);
+    const line = appData.lines[lineIndex];
+    if (!line) return;
+    const direction = line.directions?.[directionIndex] || line.directions?.[0] || { id: "dir_down", name: "下り" };
+    const ordered = getOrderedStationsForDirection(line, direction);
+    const nodes = ordered.map(st => ({
+      ...st, name: cleanStationName(st.name), lineId: line.id, lineName: line.name
+    }));
+    nodes.forEach(addNode);
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const from = addNode(nodes[i]);
+      const toKey = normalizeStationName(nodes[i + 1].name);
+      if (!from.next.some(edge => edge.key === toKey)) from.next.push({ key: toKey, station: nodes[i + 1] });
+    }
+  });
+  const start = normalizeStationName(originName);
+  const goal = normalizeStationName(destinationName);
+  if (!graph.has(start) || !graph.has(goal)) return [];
+  const queue = [start];
+  const previous = new Map([[start, null]]);
+  const via = new Map();
+  while (queue.length) {
+    const current = queue.shift();
+    if (current === goal) break;
+    for (const edge of graph.get(current)?.next || []) {
+      if (previous.has(edge.key)) continue;
+      previous.set(edge.key, current);
+      via.set(edge.key, edge.station);
+      queue.push(edge.key);
+    }
+  }
+  if (!previous.has(goal)) return [];
+  const keys = [];
+  for (let key = goal; key !== null; key = previous.get(key)) keys.push(key);
+  keys.reverse();
+  return keys.map(key => graph.get(key)?.station || via.get(key)).filter(Boolean);
+}
+
 function getConnectedStationsForTargets(targetValues) {
   const selectedByLine = new Map();
   const lines = targetValues.map(value => {
@@ -2992,7 +3038,16 @@ function generateRandomTimetable(appendMode = false) {
 
   const activeSchedule = getCurrentHourlySchedule();
   const generationTargets = selectedGenerationTargets();
-  const fullConnectedPath = getConnectedStationsForTargets(generationTargets);
+  const fullConnectedPath = [...new Map(generationTargets.flatMap(value => {
+    const [li, di] = value.split(":").map(Number);
+    const line = appData.lines[li];
+    if (!line) return [];
+    const dir = line.directions?.[di] || line.directions?.[0] || { id: "dir_down", name: "下り" };
+    return getOrderedStationsForDirection(line, dir).map(st => {
+      const clean = cleanStationName(st.name);
+      return [normalizeStationName(clean), { ...st, name: clean, lineId: line.id, lineName: line.name }];
+    });
+  })).values()];
   if (fullConnectedPath.length < 2) {
     statusEl.classList.add("status-warn");
     statusEl.textContent = "選択した路線・方面が一方向につながっていません。同じ列車が走る路線と方面だけを組み合わせてください。逆方向は別の路線セットとして生成してください。";
@@ -3132,30 +3187,13 @@ function generateRandomTimetable(appendMode = false) {
         destNorm = normalizeStationName(destName);
       }
 
-      let candidateChain = getConnectedStationsForTargets(selectedGenerationTargets());
-      let oIdx = candidateChain.findIndex((s) => normalizeStationName(s.name) === originNorm);
-      let dIdx = candidateChain.findIndex((s) => normalizeStationName(s.name) === destNorm);
-
-      if (oIdx === -1 || dIdx === -1 || (!isCircular && oIdx === dIdx)) {
-        candidateChain = fullConnectedPath;
-        oIdx = candidateChain.findIndex((s) => normalizeStationName(s.name) === originNorm);
-        dIdx = candidateChain.findIndex((s) => normalizeStationName(s.name) === destNorm);
-      }
-      if (oIdx === -1 || dIdx === -1 || (!isCircular && oIdx === dIdx) || candidateChain.length < 2) {
-        skippedOdCount++;
-        return;
-      }
-
-      // 通常路線では、登録した方面の駅マスタ順に沿うよう始発・終着を揃える。
-      if (!isCircular && dIdx < oIdx) {
-        [originName, destName] = [destName, originName];
-        [originNorm, destNorm] = [destNorm, originNorm];
-        [oIdx, dIdx] = [dIdx, oIdx];
-      }
-
-      const routeStations = [];
+      let routeStations = [];
       let isReverseDirection = false;
       if (isCircular) {
+        const candidateChain = getConnectedStationsForTargets(selectedGenerationTargets());
+        let oIdx = candidateChain.findIndex(st => normalizeStationName(st.name) === originNorm);
+        let dIdx = candidateChain.findIndex(st => normalizeStationName(st.name) === destNorm);
+        if (oIdx < 0 || dIdx < 0 || candidateChain.length < 2) { skippedOdCount++; return; }
         const step = circularDir === "reverse" ? -1 : 1;
         isReverseDirection = step < 0;
         const len = candidateChain.length;
@@ -3164,17 +3202,20 @@ function generateRandomTimetable(appendMode = false) {
         let guard = 0;
         while (guard++ <= len) {
           routeStations.push(candidateChain[cursor]);
-          if (normalizeStationName(candidateChain[cursor].name) === destNorm) {
-            break;
-          }
+          if (normalizeStationName(candidateChain[cursor].name) === destNorm) break;
           cursor = (cursor + step + len) % len;
         }
       } else {
-        const step = dIdx > oIdx ? 1 : -1;
-        isReverseDirection = step < 0;
-        for (let k = oIdx; k !== dIdx + step; k += step) {
-          routeStations.push(candidateChain[k]);
+        routeStations = getStationGraphPathForTargets(generationTargets, originName, destName);
+        if (routeStations.length < 2) {
+          routeStations = getStationGraphPathForTargets(generationTargets, destName, originName);
+          if (routeStations.length >= 2) {
+            [originName, destName] = [destName, originName];
+            [originNorm, destNorm] = [destNorm, originNorm];
+            isReverseDirection = true;
+          }
         }
+        if (routeStations.length < 2) { skippedOdCount++; return; }
       }
 
       if (routeStations.length < 2) {
@@ -3253,10 +3294,9 @@ function generateRandomTimetable(appendMode = false) {
         }
 
         const useTemporaryRules = isTemporaryInstance && activeTypeObj.temporaryStopRulesEnabled;
-        const temporaryRule = useTemporaryRules
-          ? (activeTypeObj.temporaryStationRules?.[st.name] || activeTypeObj.temporaryStationRules?.[stNorm])
-          : null;
-        if (temporaryRule?.mode === "exclude" && rIdx > 0 && rIdx < routeStations.length - 1) return;
+        const applicableRuleSet = useTemporaryRules ? activeTypeObj.temporaryStationRules : activeTypeObj.stationRules;
+        const applicableRule = applicableRuleSet?.[st.name] || applicableRuleSet?.[stNorm];
+        if (applicableRule?.mode === "exclude" && rIdx > 0 && rIdx < routeStations.length - 1) return;
 
         stopDecisions.push({
           stationObj: st,
