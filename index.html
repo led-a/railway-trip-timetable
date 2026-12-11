@@ -2072,61 +2072,70 @@ function migrateLegacyTemporaryMaximum(schedule, visibleTypes) {
 }
 
 function getCurrentHourlySchedule() {
-  if (!appData.hourlyScheduleByRouteSet || typeof appData.hourlyScheduleByRouteSet !== "object") {
-    appData.hourlyScheduleByRouteSet = {};
-  }
-
+  appData.hourlyScheduleByRouteSet ||= {};
   const targets = selectedGenerationTargets();
   const lineIndexes = [...new Set(targets.map((value) => Number(String(value).split(":")[0])).filter(Number.isInteger))].sort((a, b) => a - b);
-  // 本数・種別配分は上下方向で共通にする。分岐路線では反対方向の選択セットが
-  // 完全一致しない場合があるため、方向番号を除いた路線構成で保存先を統一する。
   const scheduleKey = `lines:${lineIndexes.join("|")}`;
   const store = appData.hourlyScheduleByRouteSet;
   const hasScheduleData = (schedule) => Boolean(schedule && HOURS_LIST.some((hr) => {
     const row = schedule[hr] || schedule[String(hr)];
-    return row && (
-      Number(row.total) > 0 ||
+    return row && (Number(row.total) > 0 ||
       Object.values(row.byType || {}).some((value) => Number(value) > 0) ||
-      Object.values(row.temporaryByType || {}).some((value) => Number(value) > 0)
-    );
+      Object.values(row.temporaryByType || {}).some((value) => Number(value) > 0));
   }));
-
-  const sameLineSet = (legacyKey) => {
-    if (typeof legacyKey !== "string" || legacyKey.startsWith("lines:")) return false;
-    const indexes = legacyKey.split("|").map((part) => Number(String(part).split(":")[0]));
-    return indexes.length === lineIndexes.length &&
-      [...new Set(indexes)].sort((a, b) => a - b).every((value, index) => value === lineIndexes[index]);
+  const indexesFromKey = (key) => {
+    if (typeof key !== "string") return [];
+    const raw = key.startsWith("lines:") ? key.slice(6) : key;
+    return [...new Set(raw.split("|").filter(Boolean).map((part) => Number(part.split(":")[0])).filter(Number.isInteger))].sort((a, b) => a - b);
   };
-
-  if (!store[scheduleKey]) {
-    const matchingKeys = Object.keys(store).filter(sameLineSet);
-    const sourceKey = matchingKeys.find((key) => hasScheduleData(store[key])) || matchingKeys[0];
-    if (sourceKey) {
-      store[scheduleKey] = JSON.parse(JSON.stringify(store[sourceKey]));
-    }
-  } else if (!hasScheduleData(store[scheduleKey])) {
-    const matchingKey = Object.keys(store).find((key) => sameLineSet(key) && hasScheduleData(store[key]));
-    if (matchingKey) {
-      store[scheduleKey] = JSON.parse(JSON.stringify(store[matchingKey]));
-    }
-  }
-
-  if (!store[scheduleKey]) {
-    const cloned = {};
-    HOURS_LIST.forEach((hr) => {
-      const legacy = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
-      cloned[hr] = legacy
-        ? {
-            total: Math.max(0, Number(legacy.total) || 0),
-            byType: JSON.parse(JSON.stringify(legacy.byType || {})),
-            temporaryByType: JSON.parse(JSON.stringify(legacy.temporaryByType || {})),
-            ...(legacy.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(legacy.temporaryMax) || 0) } : {})
-          }
-        : { total: 0, byType: {}, temporaryByType: {} };
+  const isSubset = (candidate) => candidate.length > 0 && candidate.every((index) => lineIndexes.includes(index));
+  const sources = Object.entries(store)
+    .filter(([key, schedule]) => key !== scheduleKey && hasScheduleData(schedule) && isSubset(indexesFromKey(key)))
+    .sort((a, b) => indexesFromKey(b[0]).length - indexesFromKey(a[0]).length);
+  const current = store[scheduleKey] && typeof store[scheduleKey] === "object" ? store[scheduleKey] : {};
+  const merged = {};
+  HOURS_LIST.forEach((hr) => {
+    const existing = current[hr] || current[String(hr)] || {};
+    const row = {
+      total: Math.max(0, Number(existing.total) || 0),
+      byType: { ...(existing.byType || {}) },
+      temporaryByType: { ...(existing.temporaryByType || {}) },
+      ...(existing.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(existing.temporaryMax) || 0) } : {})
+    };
+    const sourceWithTotal = sources.find(([, schedule]) => {
+      const sourceRow = schedule[hr] || schedule[String(hr)];
+      return sourceRow && Number(sourceRow.total) > 0;
     });
-    store[scheduleKey] = cloned;
+    if (row.total <= 0 && sourceWithTotal) {
+      const sourceRow = sourceWithTotal[1][hr] || sourceWithTotal[1][String(hr)];
+      row.total = Math.max(0, Number(sourceRow.total) || 0);
+    }
+    sources.slice().reverse().forEach(([, schedule]) => {
+      const sourceRow = schedule[hr] || schedule[String(hr)];
+      if (!sourceRow) return;
+      Object.entries(sourceRow.byType || {}).forEach(([id, value]) => {
+        if (!(id in row.byType) || Number(row.byType[id]) === 0) row.byType[id] = value;
+      });
+      Object.entries(sourceRow.temporaryByType || {}).forEach(([id, value]) => {
+        if (!(id in row.temporaryByType) || Number(row.temporaryByType[id]) === 0) row.temporaryByType[id] = value;
+      });
+    });
+    merged[hr] = row;
+  });
+  if (hasScheduleData(merged) || !store[scheduleKey]) store[scheduleKey] = merged;
+  if (!hasScheduleData(store[scheduleKey])) {
+    const legacy = {};
+    HOURS_LIST.forEach((hr) => {
+      const row = appData.hourlySchedule?.[hr] || appData.hourlySchedule?.[String(hr)];
+      legacy[hr] = row ? {
+        total: Math.max(0, Number(row.total) || 0),
+        byType: JSON.parse(JSON.stringify(row.byType || {})),
+        temporaryByType: JSON.parse(JSON.stringify(row.temporaryByType || {})),
+        ...(row.temporaryMax !== undefined ? { temporaryMax: Math.max(0, Number(row.temporaryMax) || 0) } : {})
+      } : { total: 0, byType: {}, temporaryByType: {} };
+    });
+    store[scheduleKey] = legacy;
   }
-
   return store[scheduleKey];
 }
 
@@ -4859,38 +4868,51 @@ function getOdListsForCurrentDirection(type, temporary = false) {
     (Array.isArray(lists.originStations) && lists.originStations.length > 0) ||
     (Array.isArray(lists.destinationStations) && lists.destinationStations.length > 0)
   ));
-
+  const cloneLists = (lists) => ({
+    originStations: JSON.parse(JSON.stringify(lists?.originStations || [])),
+    destinationStations: JSON.parse(JSON.stringify(lists?.destinationStations || []))
+  });
   if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[singleKey]) {
     store[key] = type.directionOd[singleKey];
   }
-
   const oppositeTargets = getOppositeGenerationTargets(targets);
   const oppositeKey = oppositeTargets ? routeSetKey(oppositeTargets) : "";
-  const oppositeLists = oppositeKey
-    ? (store[oppositeKey] || (!temporary ? type.directionOd?.[oppositeKey] : null))
-    : null;
-  const currentLists = store[key];
-
-  // 以前の切替で空リストが保存済みでも、反対方向に設定があれば始発・終着を反転して復元する。
+  const oppositeLists = oppositeKey ? (store[oppositeKey] || (!temporary ? type.directionOd?.[oppositeKey] : null)) : null;
+  let currentLists = store[key];
   if (!hasOdData(currentLists) && hasOdData(oppositeLists)) {
-    store[key] = {
+    currentLists = {
       originStations: JSON.parse(JSON.stringify(oppositeLists.destinationStations || [])),
       destinationStations: JSON.parse(JSON.stringify(oppositeLists.originStations || []))
     };
-  } else if (!currentLists) {
+    store[key] = currentLists;
+  }
+  if (!hasOdData(currentLists)) {
+    const typeLineIndexes = new Set((type.lineIds || []).map((id) =>
+      appData.lines.findIndex((line) => line.id === id)
+    ).filter((index) => index >= 0));
+    const selectedIndexes = new Set(targets.map((value) => Number(value.split(":")[0])));
+    const candidates = Object.entries(store).filter(([savedKey, lists]) => {
+      if (!hasOdData(lists)) return false;
+      const savedTargets = savedKey.split("|").filter(Boolean);
+      if (savedTargets.length === 0) return false;
+      const savedIndexes = savedTargets.map((value) => Number(value.split(":")[0]));
+      return savedIndexes.every((index) => selectedIndexes.has(index) && typeLineIndexes.has(index));
+    }).sort((a, b) => b[0].split("|").length - a[0].split("|").length);
+    if (candidates.length > 0) {
+      currentLists = cloneLists(candidates[0][1]);
+      store[key] = currentLists;
+    }
+  }
+  if (!currentLists) {
     if (!temporary && targets.length === 1 && targets[0] === singleKey && type.directionOd?.[targets[0]]) {
-      const saved = type.directionOd[targets[0]];
-      store[key] = {
-        originStations: JSON.parse(JSON.stringify(saved.originStations || [])),
-        destinationStations: JSON.parse(JSON.stringify(saved.destinationStations || []))
-      };
+      currentLists = cloneLists(type.directionOd[targets[0]]);
     } else {
-      store[key] = !temporary && targets.length === 1 && targets[0] === singleKey
+      currentLists = !temporary && targets.length === 1 && targets[0] === singleKey
         ? { originStations: JSON.parse(JSON.stringify(type.originStations || [])), destinationStations: JSON.parse(JSON.stringify(type.destinationStations || [])) }
         : { originStations: [], destinationStations: [] };
     }
+    store[key] = currentLists;
   }
-
   if (!temporary && targets.length === 1 && targets[0] === singleKey) {
     type.directionOd ||= {};
     type.directionOd[singleKey] = store[key];
