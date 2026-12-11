@@ -4825,7 +4825,8 @@ function renderScheduleSection() {
     selectedOdTypeIndex = visibleTypes[0].globalIndex;
   }
   const activeOdType = visibleTypes.length > 0 ? appData.trainTypes[selectedOdTypeIndex] : null;
-  const temporaryOdMode = Boolean(document.getElementById("od-temporary-mode")?.checked);\n  const odLists = activeOdType ? getOdListsForCurrentDirection(activeOdType, temporaryOdMode) : { originStations: [], destinationStations: [] };
+  const temporaryOdMode = Boolean(document.getElementById("od-temporary-mode")?.checked);
+  const odLists = activeOdType ? getOdListsForCurrentDirection(activeOdType, temporaryOdMode) : { originStations: [], destinationStations: [] };
 
   const tabsBox = document.getElementById("od-type-tabs");
   tabsBox.innerHTML = "";
