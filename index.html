@@ -4826,18 +4826,60 @@ function selectedRouteStations() {
 }
 
 function getRouteSetStopPatterns(type) {
-  const key = routeSetKey(selectedGenerationTargets());
+  const allTargets = selectedGenerationTargets();
+  const typeLineIndexes = new Set((type.lineIds || []).map((id) =>
+    appData.lines.findIndex((line) => line.id === id)
+  ).filter((index) => index >= 0));
+  // 種別が所属する路線だけで停車パターンを管理する。
+  const relevantTargets = allTargets.filter((value) =>
+    typeLineIndexes.has(Number(String(value).split(":")[0]))
+  );
+  const targets = relevantTargets.length > 0 ? relevantTargets : allTargets;
+  const key = routeSetKey(targets);
   type.routeSetStopPatterns ||= {};
+
   if (!Array.isArray(type.routeSetStopPatterns[key])) {
-    if (Array.isArray(type.stopPatterns) && type.stopPatterns.length > 0) {
+    const parseTargets = (savedKey) => String(savedKey).split("|").filter(Boolean).map((value) => {
+      const [lineIndex, directionIndex] = value.split(":").map(Number);
+      return { lineIndex, directionIndex };
+    }).filter((item) => Number.isInteger(item.lineIndex) && Number.isInteger(item.directionIndex));
+
+    const targetMap = new Map(targets.map((value) => {
+      const [lineIndex, directionIndex] = value.split(":").map(Number);
+      return [lineIndex, directionIndex];
+    }));
+    const selectedIndexes = [...targetMap.keys()].sort((a, b) => a - b);
+    const candidates = Object.entries(type.routeSetStopPatterns).map(([savedKey, patterns]) => {
+      if (!Array.isArray(patterns) || patterns.length === 0) return null;
+      const savedTargets = parseTargets(savedKey).filter((item) =>
+        typeLineIndexes.size === 0 || typeLineIndexes.has(item.lineIndex)
+      );
+      const savedMap = new Map(savedTargets.map((item) => [item.lineIndex, item.directionIndex]));
+      const savedIndexes = [...savedMap.keys()].sort((a, b) => a - b);
+      if (savedIndexes.length !== selectedIndexes.length ||
+          savedIndexes.some((index, i) => index !== selectedIndexes[i])) return null;
+      const sameDirection = selectedIndexes.every((index) => savedMap.get(index) === targetMap.get(index));
+      const reverseDirection = selectedIndexes.every((index) => {
+        const line = appData.lines[index];
+        return line?.directions?.length === 2 && savedMap.get(index) === 1 - targetMap.get(index);
+      });
+      if (!sameDirection && !reverseDirection) return null;
+      return { patterns, reverse: reverseDirection, score: sameDirection ? 2 : 1 };
+    }).filter(Boolean).sort((a, b) => b.score - a.score);
+
+    if (candidates.length > 0) {
+      type.routeSetStopPatterns[key] = JSON.parse(JSON.stringify(candidates[0].patterns));
+      if (candidates[0].reverse) {
+        type.routeSetStopPatterns[key] = type.routeSetStopPatterns[key].map((pattern) => ({
+          ...pattern,
+          origin: pattern.destination || "",
+          destination: pattern.origin || ""
+        }));
+      }
+    } else if (Array.isArray(type.stopPatterns) && type.stopPatterns.length > 0) {
       type.routeSetStopPatterns[key] = JSON.parse(JSON.stringify(type.stopPatterns));
     } else {
-      const existingNonEmpty = Object.values(type.routeSetStopPatterns).find(
-        (arr) => Array.isArray(arr) && arr.length > 0
-      );
-      type.routeSetStopPatterns[key] = existingNonEmpty
-        ? JSON.parse(JSON.stringify(existingNonEmpty))
-        : [];
+      type.routeSetStopPatterns[key] = [];
     }
   }
   type.stopPatterns = type.routeSetStopPatterns[key];
