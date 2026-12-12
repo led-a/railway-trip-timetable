@@ -1932,7 +1932,7 @@ const HOKURIKU_JR_EAST_MANAGED_STATIONS = new Set([
 function getDefaultCompanyForLine(lineName = "") {
   if (lineName === "北陸新幹線") return "JR西日本";
   if (lineName === "北海道新幹線") return "JR北海道";
-  return "JR東日本";
+  return "";
 }
 
 function getDefaultStationManagerCompany(lineName = "", stationName = "") {
@@ -1944,7 +1944,10 @@ function getDefaultStationManagerCompany(lineName = "", stationName = "") {
 
 function applyCompanySettingsDefaults(lines = appData.lines) {
   (lines || []).forEach((line) => {
-    if (!line.company) line.company = getDefaultCompanyForLine(line.name);
+    if (!line.company) {
+      const defaultCompany = getDefaultCompanyForLine(line.name);
+      if (defaultCompany) line.company = defaultCompany;
+    }
     (line.stations || []).forEach((station) => {
       if (station.stationManagerCompany === undefined || station.stationManagerCompany === null) {
         station.stationManagerCompany = getDefaultStationManagerCompany(line.name, station.name);
@@ -4031,7 +4034,9 @@ function buildExportJson() {
     lines: appData.lines.map((line) => ({
       id: line.id,
       name: line.name,
-      company: line.company || getDefaultCompanyForLine(line.name),
+      ...((line.company || getDefaultCompanyForLine(line.name))
+        ? { company: line.company || getDefaultCompanyForLine(line.name) }
+        : {}),
       ...(line.circular ? { circular: true } : {}),
       ...(line.circular && Number(line.loopDurationSeconds) > 0
         ? { loopDurationSeconds: Number(line.loopDurationSeconds) } : {}),
