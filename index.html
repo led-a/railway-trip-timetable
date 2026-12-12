@@ -1926,31 +1926,40 @@ function escapeCompanyAttribute(value) {
     .replace(/'/g, "&#39;");
 }
 const HOKURIKU_JR_EAST_MANAGED_STATIONS = new Set([
-  "東京", "上野", "大宮", "熊谷", "本庄早稲田", "高崎", "安中榛名", "軽井沢", "佐久平", "上田", "長野", "飯山", "上越妙高"
+  "高崎", "安中榛名", "軽井沢", "佐久平", "上田", "長野", "飯山", "上越妙高"
+]);
+const OITO_JR_WEST_MANAGED_STATIONS = new Set([
+  "南小谷", "中土", "北小谷", "平岩", "小滝", "根知", "頸城大野", "姫川", "糸魚川"
 ]);
 
-function getDefaultCompanyForLine(lineName = "") {
+function getDefaultCompanyForLine(lineName = "", lineId = "") {
   if (lineName === "北陸新幹線") return "JR東日本";
   if (lineName === "北海道新幹線") return "JR北海道";
+  if (String(lineId).startsWith("jreast-")) return "JR東日本";
   return "";
 }
 
 function getDefaultStationManagerCompany(lineName = "", stationName = "") {
-  if (lineName !== "北陸新幹線") return "";
-  return HOKURIKU_JR_EAST_MANAGED_STATIONS.has(cleanStationName(stationName))
-    ? "JR東日本"
-    : "JR西日本";
+  const station = cleanStationName(stationName);
+  if (lineName === "北陸新幹線") {
+    return HOKURIKU_JR_EAST_MANAGED_STATIONS.has(station) ? "JR東日本" : "JR西日本";
+  }
+  if (lineName === "大糸線" && OITO_JR_WEST_MANAGED_STATIONS.has(station)) {
+    return "JR西日本";
+  }
+  return "";
 }
 
 function applyCompanySettingsDefaults(lines = appData.lines) {
   (lines || []).forEach((line) => {
     if (!line.company || (line.name === "北陸新幹線" && line.company === "JR西日本")) {
-      const defaultCompany = getDefaultCompanyForLine(line.name);
+      const defaultCompany = getDefaultCompanyForLine(line.name, line.id);
       if (defaultCompany) line.company = defaultCompany;
     }
     (line.stations || []).forEach((station) => {
-      const needsHokurikuMigration = line.name === "北陸新幹線" && !station.stationManagerCompany;
-      if (station.stationManagerCompany === undefined || station.stationManagerCompany === null || needsHokurikuMigration) {
+      const hasCompanySplit = line.name === "北陸新幹線" || line.name === "大糸線";
+      if (station.stationManagerCompany === undefined || station.stationManagerCompany === null ||
+          (hasCompanySplit && !station.stationManagerCompany)) {
         station.stationManagerCompany = getDefaultStationManagerCompany(line.name, station.name);
       }
     });
@@ -4035,7 +4044,7 @@ function buildExportJson() {
     lines: appData.lines.map((line) => ({
       id: line.id,
       name: line.name,
-      ...((line.company || getDefaultCompanyForLine(line.name))
+      ...((line.company || getDefaultCompanyForLine(line.name, line.id))
         ? { company: line.company || getDefaultCompanyForLine(line.name) }
         : {}),
       ...(line.signboardColor ? { signboardColor: String(line.signboardColor) } : {}),
@@ -5306,7 +5315,7 @@ function renderAll() {
 
   const currentLine = appData.lines[selectedLineIndex];
   document.getElementById("edit-line-name").value = currentLine ? currentLine.name : "";
-  document.getElementById("edit-line-company").value = currentLine?.company || getDefaultCompanyForLine(currentLine?.name || "");
+  document.getElementById("edit-line-company").value = currentLine?.company || getDefaultCompanyForLine(currentLine?.name || "", currentLine?.id || "");
   document.getElementById("chk-line-circular").checked = Boolean(currentLine?.circular);
 
   const dirSel = document.getElementById("select-direction");
@@ -5508,7 +5517,7 @@ document.getElementById("edit-line-name").addEventListener("change", () => {
 document.getElementById("edit-line-company").addEventListener("change", (e) => {
   const currentLine = appData.lines[selectedLineIndex];
   if (!currentLine) return;
-  currentLine.company = String(e.target.value || "").trim() || getDefaultCompanyForLine(currentLine.name);
+  currentLine.company = String(e.target.value || "").trim() || getDefaultCompanyForLine(currentLine.name, currentLine.id);
   updateJsonPreviewAndSave();
 });
 
@@ -5595,7 +5604,7 @@ document.getElementById("btn-add-line").addEventListener("click", () => {
   appData.lines.push({
     id: newId,
     name,
-    company: getDefaultCompanyForLine(name),
+    company: getDefaultCompanyForLine(name, newId),
     circular: isCirc,
     loopDurationSeconds: 0,
     stations: [],
@@ -6701,7 +6710,7 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
           return {
             id: line.id,
             name: line.name,
-            company: line.company || getDefaultCompanyForLine(line.name),
+            company: line.company || getDefaultCompanyForLine(line.name, line.id),
             ...(line.signboardColor ? { signboardColor: String(line.signboardColor) } : {}),
             circular: Boolean(line.circular),
             loopDurationSeconds: Number(line.loopDurationSeconds) || 0,
