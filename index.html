@@ -1952,7 +1952,10 @@ function getDefaultStationManagerCompany(lineName = "", stationName = "") {
 
 function applyCompanySettingsDefaults(lines = appData.lines) {
   (lines || []).forEach((line) => {
-    if (!line.company || (line.name === "北陸新幹線" && line.company === "JR西日本")) {
+    // jreast-* はJR東日本の標準路線IDなので、古い誤設定があればJR東日本に戻す。
+    if (String(line.id || "").startsWith("jreast-")) {
+      line.company = "JR東日本";
+    } else if (!line.company || (line.name === "北陸新幹線" && line.company === "JR西日本")) {
       const defaultCompany = getDefaultCompanyForLine(line.name, line.id);
       if (defaultCompany) line.company = defaultCompany;
     }
