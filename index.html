@@ -1038,11 +1038,7 @@ td input[data-field="name"] {
       </div>
       <div class="form-group" style="max-width:180px;">
         <label>路線会社（駅名標の基本）</label>
-        <select id="edit-line-company">
-          <option value="JR東日本">JR東日本</option>
-          <option value="JR西日本">JR西日本</option>
-          <option value="JR北海道">JR北海道</option>
-        </select>
+        <input type="text" id="edit-line-company" placeholder="例: JR東日本 / 近畿日本鉄道">
       </div>
       <div class="form-group" style="max-width:160px;">
         <label>路線属性</label>
@@ -1921,7 +1917,14 @@ function inferVehicleTypeForType(typeName = "") {
   return "regional";
 }
 
-const RAILWAY_COMPANIES = ["JR東日本", "JR西日本", "JR北海道"];
+function escapeCompanyAttribute(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/'/g, "&#39;");
+}
 const HOKURIKU_JR_EAST_MANAGED_STATIONS = new Set([
   "高崎", "安中榛名", "軽井沢", "佐久平", "上田", "長野", "飯山", "上越妙高"
 ]);
@@ -5329,10 +5332,7 @@ function renderAll() {
       const aroundOptsHtml = STATION_AROUND_OPTIONS.map(
         (o) => `<option value="${o.value}" ${(st.stationAroundScenery || "mid_urban") === o.value ? "selected" : ""}>${o.label}</option>`
       ).join("");
-      const managerCompanyOptions = [
-        { value: "", label: "路線会社に従う" },
-        ...RAILWAY_COMPANIES.map((company) => ({ value: company, label: company }))
-      ].map((o) => `<option value="${o.value}" ${(st.stationManagerCompany || "") === o.value ? "selected" : ""}>${o.label}</option>`).join("");
+      const managerCompanyValue = escapeCompanyAttribute(st.stationManagerCompany || "");
       const hasTunnel = isTunnelScenery(st.scenery);
       const tunnelRatioVal = hasTunnel
         ? normalizeTunnelRatio(st.tunnelRatio, getDefaultTunnelRatio(st.scenery))
@@ -5348,7 +5348,7 @@ function renderAll() {
         <td class="chk-cell"><input type="checkbox" data-field="electrified" data-idx="${idx}" ${st.electrified !== false ? "checked" : ""}></td>
         <td class="chk-cell"><input type="checkbox" data-field="stationInTunnel" data-idx="${idx}" ${st.stationInTunnel ? "checked" : ""}></td>
         <td class="chk-cell"><input type="checkbox" data-field="hasHotel" data-idx="${idx}" ${st.hasHotel ? "checked" : ""}></td>
-        <td><select data-field="stationManagerCompany" data-idx="${idx}">${managerCompanyOptions}</select></td>
+        <td><input type="text" data-field="stationManagerCompany" data-idx="${idx}" value="${managerCompanyValue}" placeholder="路線会社"></td>
         <td><button type="button" class="btn-danger" data-del-st="${idx}">削除</button></td>
       `;
       stationMasterFragment.appendChild(tr);
@@ -5501,7 +5501,7 @@ document.getElementById("edit-line-name").addEventListener("change", () => {
 document.getElementById("edit-line-company").addEventListener("change", (e) => {
   const currentLine = appData.lines[selectedLineIndex];
   if (!currentLine) return;
-  currentLine.company = RAILWAY_COMPANIES.includes(e.target.value) ? e.target.value : "JR東日本";
+  currentLine.company = String(e.target.value || "").trim() || getDefaultCompanyForLine(currentLine.name);
   updateJsonPreviewAndSave();
 });
 
@@ -5755,7 +5755,7 @@ document.getElementById("station-master-body").addEventListener("change", (e) =>
   } else if (field === "stationInTunnel" || field === "electrified" || field === "stationAroundOnly" || field === "hasHotel") {
     currentLine.stations[idx][field] = e.target.checked;
   } else if (field === "stationManagerCompany") {
-    currentLine.stations[idx].stationManagerCompany = RAILWAY_COMPANIES.includes(e.target.value) ? e.target.value : "";
+    currentLine.stations[idx].stationManagerCompany = String(e.target.value || "").trim();
   } else if (field) {
     currentLine.stations[idx][field] = e.target.value;
   }
