@@ -1036,6 +1036,14 @@ td input[data-field="name"] {
         <label>選択中の路線名を編集</label>
         <input type="text" id="edit-line-name">
       </div>
+      <div class="form-group" style="max-width:180px;">
+        <label>路線会社（駅名標の基本）</label>
+        <select id="edit-line-company">
+          <option value="JR東日本">JR東日本</option>
+          <option value="JR西日本">JR西日本</option>
+          <option value="JR北海道">JR北海道</option>
+        </select>
+      </div>
       <div class="form-group" style="max-width:160px;">
         <label>路線属性</label>
         <label style="display:inline-flex;align-items:center;gap:5px;padding:7px 9px;background:#fff;border:1px solid var(--border-color);border-radius:5px;color:var(--text-main);cursor:pointer;">
@@ -1112,6 +1120,7 @@ td input[data-field="name"] {
               <th style="width:42px;text-align:center;">電化</th>
               <th style="width:52px;text-align:center;">トンネル駅</th>
               <th style="width:52px;text-align:center;">ホテル</th>
+              <th style="min-width:120px;">駅管理会社（空欄=路線会社）</th>
               <th style="width:38px;"></th>
             </tr>
           </thead>
@@ -1912,6 +1921,35 @@ function inferVehicleTypeForType(typeName = "") {
   return "regional";
 }
 
+const RAILWAY_COMPANIES = ["JR東日本", "JR西日本", "JR北海道"];
+const HOKURIKU_JR_EAST_MANAGED_STATIONS = new Set([
+  "高崎", "安中榛名", "軽井沢", "佐久平", "上田", "長野", "飯山", "上越妙高"
+]);
+
+function getDefaultCompanyForLine(lineName = "") {
+  if (lineName === "北陸新幹線") return "JR西日本";
+  if (lineName === "北海道新幹線") return "JR北海道";
+  return "JR東日本";
+}
+
+function getDefaultStationManagerCompany(lineName = "", stationName = "") {
+  if (lineName === "北陸新幹線" && HOKURIKU_JR_EAST_MANAGED_STATIONS.has(cleanStationName(stationName))) {
+    return "JR東日本";
+  }
+  return "";
+}
+
+function applyCompanySettingsDefaults(lines = appData.lines) {
+  (lines || []).forEach((line) => {
+    if (!line.company) line.company = getDefaultCompanyForLine(line.name);
+    (line.stations || []).forEach((station) => {
+      if (station.stationManagerCompany === undefined || station.stationManagerCompany === null) {
+        station.stationManagerCompany = getDefaultStationManagerCompany(line.name, station.name);
+      }
+    });
+  });
+}
+
 function createDefaultAppData() {
   return {
     initialStation: "東京",
@@ -1920,6 +1958,7 @@ function createDefaultAppData() {
       {
         id: "line_tokaido",
         name: "東海道本線",
+        company: "JR東日本",
         circular: false,
         loopDurationSeconds: 0,
         stations: JSON.parse(JSON.stringify(TOKAIDO_STATIONS)),
@@ -3989,6 +4028,7 @@ function buildExportJson() {
     lines: appData.lines.map((line) => ({
       id: line.id,
       name: line.name,
+      company: line.company || getDefaultCompanyForLine(line.name),
       ...(line.circular ? { circular: true } : {}),
       ...(line.circular && Number(line.loopDurationSeconds) > 0
         ? { loopDurationSeconds: Number(line.loopDurationSeconds) } : {}),
@@ -4006,7 +4046,9 @@ function buildExportJson() {
           stationAroundScenery: st.stationAroundScenery || "mid_urban",
           electrified: st.electrified !== false,
           stationInTunnel: Boolean(st.stationInTunnel),
-          hasHotel: Boolean(st.hasHotel)
+          hasHotel: Boolean(st.hasHotel),
+          ...(st.stationManagerCompany ? { stationManagerCompany: st.stationManagerCompany } : {}),
+          ...(st.signboardColor ? { signboardColor: st.signboardColor } : {})
         };
       }),
       directions: line.directions.map((dir) => {
@@ -5254,6 +5296,7 @@ function renderAll() {
 
   const currentLine = appData.lines[selectedLineIndex];
   document.getElementById("edit-line-name").value = currentLine ? currentLine.name : "";
+  document.getElementById("edit-line-company").value = currentLine?.company || getDefaultCompanyForLine(currentLine?.name || "");
   document.getElementById("chk-line-circular").checked = Boolean(currentLine?.circular);
 
   const dirSel = document.getElementById("select-direction");
@@ -5286,6 +5329,10 @@ function renderAll() {
       const aroundOptsHtml = STATION_AROUND_OPTIONS.map(
         (o) => `<option value="${o.value}" ${(st.stationAroundScenery || "mid_urban") === o.value ? "selected" : ""}>${o.label}</option>`
       ).join("");
+      const managerCompanyOptions = [
+        { value: "", label: "路線会社に従う" },
+        ...RAILWAY_COMPANIES.map((company) => ({ value: company, label: company }))
+      ].map((o) => `<option value="${o.value}" ${(st.stationManagerCompany || "") === o.value ? "selected" : ""}>${o.label}</option>`).join("");
       const hasTunnel = isTunnelScenery(st.scenery);
       const tunnelRatioVal = hasTunnel
         ? normalizeTunnelRatio(st.tunnelRatio, getDefaultTunnelRatio(st.scenery))
@@ -5301,6 +5348,7 @@ function renderAll() {
         <td class="chk-cell"><input type="checkbox" data-field="electrified" data-idx="${idx}" ${st.electrified !== false ? "checked" : ""}></td>
         <td class="chk-cell"><input type="checkbox" data-field="stationInTunnel" data-idx="${idx}" ${st.stationInTunnel ? "checked" : ""}></td>
         <td class="chk-cell"><input type="checkbox" data-field="hasHotel" data-idx="${idx}" ${st.hasHotel ? "checked" : ""}></td>
+        <td><select data-field="stationManagerCompany" data-idx="${idx}">${managerCompanyOptions}</select></td>
         <td><button type="button" class="btn-danger" data-del-st="${idx}">削除</button></td>
       `;
       stationMasterFragment.appendChild(tr);
@@ -5367,6 +5415,7 @@ function renderAll() {
 
 // 初期セットアップ（localStorageがあれば復元、なければ初期値）
 const restoredFromStorage = loadFromLocalStorage();
+applyCompanySettingsDefaults();
 ensureAllLinesSegmentTimings(false);
 if (!restoredFromStorage) {
   appData.lines.forEach((line) => {
@@ -5446,6 +5495,13 @@ document.getElementById("edit-line-name").addEventListener("input", (e) => {
   }
 });
 document.getElementById("edit-line-name").addEventListener("change", () => {
+  updateJsonPreviewAndSave();
+});
+
+document.getElementById("edit-line-company").addEventListener("change", (e) => {
+  const currentLine = appData.lines[selectedLineIndex];
+  if (!currentLine) return;
+  currentLine.company = RAILWAY_COMPANIES.includes(e.target.value) ? e.target.value : "JR東日本";
   updateJsonPreviewAndSave();
 });
 
@@ -5532,6 +5588,7 @@ document.getElementById("btn-add-line").addEventListener("click", () => {
   appData.lines.push({
     id: newId,
     name,
+    company: getDefaultCompanyForLine(name),
     circular: isCirc,
     loopDurationSeconds: 0,
     stations: [],
@@ -5697,6 +5754,8 @@ document.getElementById("station-master-body").addEventListener("change", (e) =>
     }
   } else if (field === "stationInTunnel" || field === "electrified" || field === "stationAroundOnly" || field === "hasHotel") {
     currentLine.stations[idx][field] = e.target.checked;
+  } else if (field === "stationManagerCompany") {
+    currentLine.stations[idx].stationManagerCompany = RAILWAY_COMPANIES.includes(e.target.value) ? e.target.value : "";
   } else if (field) {
     currentLine.stations[idx][field] = e.target.value;
   }
@@ -6581,7 +6640,9 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
                   stationAroundScenery: st.stationAroundScenery || "mid_urban",
                   electrified: st.electrified !== undefined ? Boolean(st.electrified) : (line.electrified !== false),
                   stationInTunnel: Boolean(st.stationInTunnel),
-                  hasHotel: hotelFlag
+                  hasHotel: hotelFlag,
+                  stationManagerCompany: st.stationManagerCompany ?? getDefaultStationManagerCompany(line.name, cleanName),
+                  ...(st.signboardColor ? { signboardColor: String(st.signboardColor) } : {})
                 });
               } else if (cleanName && hotelFlag) {
                 stationMap.get(norm).hasHotel = true;
@@ -6619,7 +6680,9 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
                       stationAroundScenery: st.stationAroundScenery || "mid_urban",
                       electrified: st.electrified !== undefined ? Boolean(st.electrified) : (line.electrified !== false),
                       stationInTunnel: Boolean(st.stationInTunnel),
-                      hasHotel: hotelFlag
+                      hasHotel: hotelFlag,
+                      stationManagerCompany: st.stationManagerCompany ?? getDefaultStationManagerCompany(line.name, cleanName),
+                      ...(st.signboardColor ? { signboardColor: String(st.signboardColor) } : {})
                     });
                   } else if (cleanName && belongsToThisLine && hotelFlag) {
                     stationMap.get(norm).hasHotel = true;
@@ -6631,6 +6694,8 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
           return {
             id: line.id,
             name: line.name,
+            company: line.company || getDefaultCompanyForLine(line.name),
+            ...(line.signboardColor ? { signboardColor: String(line.signboardColor) } : {}),
             circular: Boolean(line.circular),
             loopDurationSeconds: Number(line.loopDurationSeconds) || 0,
             stations: Array.from(stationMap.values()),
@@ -6679,6 +6744,7 @@ document.getElementById("import-json-file").addEventListener("change", (e) => {
           });
           return { ...line, directions: cleanedDirections };
         });
+        applyCompanySettingsDefaults();
         appData.lines.forEach(normalizeDirectionTrainAssignments);
 
         // JSON内に保存された駅名読み・ローマ字（stationInfoMap / _generatorConfig）を復元
