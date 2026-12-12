@@ -1930,7 +1930,7 @@ const HOKURIKU_JR_EAST_MANAGED_STATIONS = new Set([
 ]);
 
 function getDefaultCompanyForLine(lineName = "") {
-  if (lineName === "北陸新幹線") return "JR西日本";
+  if (lineName === "北陸新幹線") return "JR東日本";
   if (lineName === "北海道新幹線") return "JR北海道";
   return "";
 }
@@ -1944,7 +1944,7 @@ function getDefaultStationManagerCompany(lineName = "", stationName = "") {
 
 function applyCompanySettingsDefaults(lines = appData.lines) {
   (lines || []).forEach((line) => {
-    if (!line.company) {
+    if (!line.company || (line.name === "北陸新幹線" && line.company === "JR西日本")) {
       const defaultCompany = getDefaultCompanyForLine(line.name);
       if (defaultCompany) line.company = defaultCompany;
     }
