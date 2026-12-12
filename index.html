@@ -1936,10 +1936,10 @@ function getDefaultCompanyForLine(lineName = "") {
 }
 
 function getDefaultStationManagerCompany(lineName = "", stationName = "") {
-  if (lineName === "北陸新幹線" && HOKURIKU_JR_EAST_MANAGED_STATIONS.has(cleanStationName(stationName))) {
-    return "JR東日本";
-  }
-  return "";
+  if (lineName !== "北陸新幹線") return "";
+  return HOKURIKU_JR_EAST_MANAGED_STATIONS.has(cleanStationName(stationName))
+    ? "JR東日本"
+    : "JR西日本";
 }
 
 function applyCompanySettingsDefaults(lines = appData.lines) {
@@ -1949,7 +1949,8 @@ function applyCompanySettingsDefaults(lines = appData.lines) {
       if (defaultCompany) line.company = defaultCompany;
     }
     (line.stations || []).forEach((station) => {
-      if (station.stationManagerCompany === undefined || station.stationManagerCompany === null) {
+      const needsHokurikuMigration = line.name === "北陸新幹線" && !station.stationManagerCompany;
+      if (station.stationManagerCompany === undefined || station.stationManagerCompany === null || needsHokurikuMigration) {
         station.stationManagerCompany = getDefaultStationManagerCompany(line.name, station.name);
       }
     });
