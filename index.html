@@ -4037,6 +4037,7 @@ function buildExportJson() {
       ...((line.company || getDefaultCompanyForLine(line.name))
         ? { company: line.company || getDefaultCompanyForLine(line.name) }
         : {}),
+      ...(line.signboardColor ? { signboardColor: String(line.signboardColor) } : {}),
       ...(line.circular ? { circular: true } : {}),
       ...(line.circular && Number(line.loopDurationSeconds) > 0
         ? { loopDurationSeconds: Number(line.loopDurationSeconds) } : {}),
