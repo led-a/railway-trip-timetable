@@ -1129,6 +1129,8 @@ td input[data-field="name"] {
         <input type="number" id="add-st-speed" placeholder="最高速度" value="100" style="width:62px;">
         <select id="add-st-scenery" style="width:185px;">
           <option value="urban">都市・ビル</option>
+          <option value="megacity">大都市・超高層ビル群</option>
+          <option value="elevated_megacity">高架（大都市・超高層ビル群）</option>
           <option value="elevated_urban">高架（都市・ビル）</option>
           <option value="urban_tunnel">都市部トンネル</option>
           <option value="mid_urban">中規模都会</option>
@@ -1647,6 +1649,8 @@ const STORAGE_KEY = "railway_trip_timetable_generator_v18";
 
 const SCENERY_OPTIONS = [
   { value: "urban", label: "都市・ビル" },
+  { value: "megacity", label: "大都市・超高層ビル群" },
+  { value: "elevated_megacity", label: "高架（大都市・超高層ビル群）" },
   { value: "elevated_urban", label: "高架（都市・ビル）" },
   { value: "urban_tunnel", label: "都市部トンネル" },
   { value: "mid_urban", label: "中規模都会" },
