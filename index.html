@@ -3388,46 +3388,17 @@ function generateRandomTimetable(appendMode = false) {
       [trainPlanTypeIds[i], trainPlanTypeIds[j]] = [trainPlanTypeIds[j], trainPlanTypeIds[i]];
     }
 
-    // 環状運転では時間帯別本数を「各駅間の通過本数」として扱う。
-    // 周回数の合計が設定本数と一致するよう、種別ごとに周回数を割り当てる。
-    const circularLapsByPlanIndex = [];
-    if (isCircular) {
-      const grouped = new Map();
-      trainPlanTypeIds.forEach((typeId) => {
-        if (!grouped.has(typeId)) grouped.set(typeId, []);
-        grouped.get(typeId).push(typeId);
-      });
-      const circularPlan = [];
-      grouped.forEach((items, typeId) => {
-        let remaining = items.length;
-        while (remaining > 0) {
-          let laps = 1;
-          if (["multi_lap", "multi_lap_to_dest"].includes(circularPattern) && remaining >= circularLapsMin) {
-            const maxAllowed = Math.min(circularLapsMax, remaining);
-            const minAllowed = Math.min(circularLapsMin, maxAllowed);
-            laps = minAllowed + Math.floor(Math.random() * (maxAllowed - minAllowed + 1));
-            // 残数が最小周回数未満にならないよう、最後の割当を調整する。
-            if (remaining - laps > 0 && remaining - laps < circularLapsMin) {
-              laps = Math.max(minAllowed, remaining - Math.max(1, circularLapsMin));
-              laps = Math.min(maxAllowed, Math.max(1, laps));
-            }
-          }
-          circularPlan.push({ typeId, laps });
-          remaining -= laps;
-        }
-      });
-      for (let i = circularPlan.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [circularPlan[i], circularPlan[j]] = [circularPlan[j], circularPlan[i]];
-      }
-      trainPlanTypeIds.length = 0;
-      circularPlan.forEach((item, index) => {
-        trainPlanTypeIds.push(item.typeId);
-        circularLapsByPlanIndex[index] = item.laps;
-      });
-    }
+    // 周回数は列車ごとに独立して決定する。
+    // 時間帯別の列車本数・種別配分には一切手を加えず、
+    // 各列車が指定範囲（例：1～20周）からランダムに周回数を選ぶ。
+    const circularLapsByPlanIndex = isCircular
+      ? trainPlanTypeIds.map(() => {
+          if (!["multi_lap", "multi_lap_to_dest"].includes(circularPattern)) return 1;
+          return circularLapsMin + Math.floor(Math.random() * (circularLapsMax - circularLapsMin + 1));
+        })
+      : [];
 
-    // 複数周列車は周回数を重みとして配置し、各駅間の通過間隔を均す。
+    // 周回数を重みとして出発時刻を配置し、各駅間の通過間隔を均す。
     const depSeconds = isCircular
       ? makeWeightedSpacedSeconds(circularLapsByPlanIndex)
       : generateDepartureSecondsForHour(trainPlanTypeIds);
