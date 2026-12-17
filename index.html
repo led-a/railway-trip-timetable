@@ -3417,14 +3417,8 @@ function generateRandomTimetable(appendMode = false) {
       } else {
         let destCandidates = validDests;
         if (!isCircular) {
-          const nonSameDests = validDests.filter((d) => normalizeStationName(d.station) !== originNorm);
-          // 同一駅発着しか設定されていない場合は、環状列車として生成する。
-          if (nonSameDests.length === 0) {
-            destCandidates = validDests;
-            isCircularTrain = true;
-          } else {
-            destCandidates = nonSameDests;
-          }
+          // 同一駅の終着設定も候補に残し、選ばれた場合は環状運転にする。
+          destCandidates = validDests;
         }
         const pickedDestObj = pickWeightedItem(destCandidates, "weight");
         destName = cleanStationName(pickedDestObj.station);
@@ -3432,6 +3426,7 @@ function generateRandomTimetable(appendMode = false) {
         if (!isCircular && destNorm === originNorm) isCircularTrain = true;
       }
 
+      if (!isCircular && destNorm === originNorm) isCircularTrain = true;
       const selectedCircularLaps = isCircularTrain && ["multi_lap", "multi_lap_to_dest"].includes(circularPattern)
         ? circularLapsMin + Math.floor(Math.random() * (circularLapsMax - circularLapsMin + 1))
         : 1;
