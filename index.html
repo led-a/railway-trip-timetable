@@ -3245,8 +3245,10 @@ function generateRandomTimetable(appendMode = false) {
   const isCircular = Boolean(document.getElementById("gen-circular-mode")?.checked);
   const circularDir = document.getElementById("gen-circular-direction")?.value || "forward";
   const selectedCircularPattern = document.getElementById("gen-circular-pattern")?.value || "one_lap";
-  // 環状運転では全駅間を必ず通る完全周回に統一する。
-  const circularPattern = ["multi_lap", "multi_lap_to_dest"].includes(selectedCircularPattern) ? "multi_lap" : "one_lap";
+  // 選択した周回パターンを維持し、始発・終着駅の指定も反映する。
+  const circularPattern = ["one_lap", "to_dest", "multi_lap", "multi_lap_to_dest"].includes(selectedCircularPattern)
+    ? selectedCircularPattern
+    : "one_lap";
   const circularLapsMin = Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-min")?.value) || 2)));
   const circularLapsMax = Math.max(circularLapsMin, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-max")?.value) || 4)));
   const circularSyncLine = Boolean(document.getElementById("gen-circular-sync-line")?.checked);
@@ -3400,7 +3402,7 @@ function generateRandomTimetable(appendMode = false) {
         let remaining = items.length;
         while (remaining > 0) {
           let laps = 1;
-          if (circularPattern === "multi_lap" && remaining >= circularLapsMin) {
+          if (["multi_lap", "multi_lap_to_dest"].includes(circularPattern) && remaining >= circularLapsMin) {
             const maxAllowed = Math.min(circularLapsMax, remaining);
             const minAllowed = Math.min(circularLapsMin, maxAllowed);
             laps = minAllowed + Math.floor(Math.random() * (maxAllowed - minAllowed + 1));
@@ -3456,36 +3458,34 @@ function generateRandomTimetable(appendMode = false) {
         return;
       }
 
-      const circularOrigin = isCircular && circularStationChain.length >= 2
-        ? circularStationChain[Math.floor(Math.random() * circularStationChain.length)].name
-        : null;
-      const pickedOriginObj = chosenInitialPattern?.origin || isCircular ? null : pickWeightedItem(validOrigins, "weight");
-      let originName = cleanStationName(isCircular ? circularOrigin : (chosenInitialPattern?.origin || pickedOriginObj?.station));
+      // 環状モードでもOD設定を必ず参照する。設定駅以外を始発駅に選ばない。
+      const pickedOriginObj = chosenInitialPattern?.origin
+        ? null
+        : pickWeightedItem(validOrigins, "weight");
+      let originName = cleanStationName(chosenInitialPattern?.origin || pickedOriginObj?.station);
       let originNorm = normalizeStationName(originName);
 
       let destName = originName;
       let destNorm = originNorm;
       let isCircularTrain = isCircular;
 
-      if (isCircularTrain && (circularPattern === "one_lap" || circularPattern === "multi_lap")) {
+      if (isCircularTrain && ["one_lap", "multi_lap"].includes(circularPattern)) {
         destName = originName;
         destNorm = originNorm;
       } else if (chosenInitialPattern?.destination) {
         destName = cleanStationName(chosenInitialPattern.destination);
         destNorm = normalizeStationName(destName);
-      } else if (isCircularTrain && circularPattern === "one_lap") {
-        destName = originName;
-        destNorm = originNorm;
       } else {
-        let destCandidates = validDests;
-        if (!isCircular) {
-          // 同一駅の終着設定も候補に残し、選ばれた場合は環状運転にする。
-          destCandidates = validDests;
-        }
-        const pickedDestObj = pickWeightedItem(destCandidates, "weight");
-        destName = cleanStationName(pickedDestObj.station);
+        const pickedDestObj = pickWeightedItem(validDests, "weight");
+        destName = cleanStationName(pickedDestObj?.station);
         destNorm = normalizeStationName(destName);
         if (!isCircular && destNorm === originNorm) isCircularTrain = true;
+      }
+
+      if (!originNorm || !destNorm) {
+        missingOdTypes.add(initialTypeObj.name);
+        skippedOdCount++;
+        return;
       }
 
       if (!isCircular && destNorm === originNorm) isCircularTrain = true;
@@ -3514,7 +3514,7 @@ function generateRandomTimetable(appendMode = false) {
         if (circularPattern === "multi_lap" && stationsPerLap > 0) {
           const oneLapStations = routeStations.slice(1);
           for (let lap = 1; lap < selectedCircularLaps; lap++) routeStations.push(...oneLapStations);
-        } else if (false && circularPattern === "multi_lap_to_dest" && stationsPerLap > 0) {
+        } else if (circularPattern === "multi_lap_to_dest" && stationsPerLap > 0) {
           const lapStations = [];
           let lapCursor = (oIdx + step) % len;
           for (let i = 0; i < len; i++) {
