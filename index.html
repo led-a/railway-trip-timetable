@@ -3519,6 +3519,16 @@ function generateRandomTimetable(appendMode = false) {
           if (normalizeStationName(candidateChain[cursor].name) === destNorm) break;
           cursor = (cursor + step + len) % len;
         }
+        // 複数周してから行先へ向かう設定でも、駅列は環状線1周分だけにする。
+        if (circularPattern === "multi_lap_to_dest" && selectedCircularLaps > 1) {
+          routeStations = [candidateChain[oIdx]];
+          let lapCursor = (oIdx + step + len) % len;
+          for (let i = 0; i < len; i++) {
+            routeStations.push(candidateChain[lapCursor]);
+            lapCursor = (lapCursor + step + len) % len;
+          }
+        }
+
         // 時刻表データには周回経路を1周分だけ格納する。
         // 実際の周回数は circularLaps に保持し、同じ駅列をJSON内で何度も重複させない。
         // 複数周後の行先は列車情報の destination に「環状運転（行先行き）」として表す。
@@ -3775,7 +3785,7 @@ function generateRandomTimetable(appendMode = false) {
           ...(["one_lap", "multi_lap", "multi_lap_to_dest"].includes(circularPattern) ? {
             finiteCircularRoute: true,
             circularLaps: selectedCircularLaps,
-            circularLapStationCount: Math.max(1, builtStops.length > 1 ? Math.ceil((builtStops.length - 1) / selectedCircularLaps) : 1)
+            circularLapStationCount: Math.max(1, builtStops.length - 1)
           } : {}),
           loopDurationSeconds: loopDur
         } : {}),
