@@ -1530,6 +1530,7 @@ td input[data-field="name"] {
                 <option value="one_lap">1周運転（始発駅＝終着駅で1周）</option>
                 <option value="to_dest">終着駅まで周回（入出庫・区間運転対応）</option>
                 <option value="multi_lap">指定回数周回（始発駅に戻る）</option>
+                <option value="multi_lap_to_dest">指定回数周回後、別の終着駅へ</option>
               </select>
             </div>
             <div class="form-group" id="gen-circular-laps-group">
@@ -1550,7 +1551,8 @@ td input[data-field="name"] {
               <li><strong>駅マスタの登録方法：</strong>最初と最後に同じ駅を2回登録する必要はありません（例：<code>東京 → 神田 → … → 有楽町</code> のように1周分の駅を順に並べてください）。※最後の駅〜最初の駅の区間時間は自動補完されます。</li>
               <li><strong>1周運転（例：大崎発・大崎行）：</strong>「1周運転」を選ぶと、その種別の始発駅リストで選ばれた駅から全駅を1周して同じ駅へ戻るダイヤを生成します。</li>
               <li><strong>入出庫系統（例：大崎発・池袋行）：</strong>「終着駅まで周回」を選び、始発駅に <code>大崎</code>、終着駅に <code>池袋</code> を設定すると指定方向へ周回して終着駅まで運転します。</li>
-              <li><strong>指定回数周回：</strong>始発駅から指定回数だけ周回し、最後は始発駅に戻ります。周回回数は1〜20回で指定できます。</li>
+              <li><strong>指定回数周回：</strong>始発駅から指定回数だけ周回し、最後は始発駅に戻ります。</li>
+              <li><strong>指定回数周回後、別の終着駅へ：</strong>始発駅から指定回数だけ周回した後、もう一度始発駅を通って指定した終着駅まで運転します。始発駅と終着駅は別々に設定してください。</li>
             </ul>
           </div>
         </div>
@@ -3385,7 +3387,7 @@ function generateRandomTimetable(appendMode = false) {
         (item) => cleanStationName(item.station) && Number(item.weight) > 0
       );
 
-      if ((!chosenInitialPattern?.origin && validOrigins.length === 0) || (!chosenInitialPattern?.destination && (!isCircular || circularPattern === "to_dest") && validDests.length === 0)) {
+      if ((!chosenInitialPattern?.origin && validOrigins.length === 0) || (!chosenInitialPattern?.destination && (!isCircular || circularPattern === "to_dest" || circularPattern === "multi_lap_to_dest") && validDests.length === 0)) {
         missingOdTypes.add(initialTypeObj.name);
         skippedOdCount++;
         return;
@@ -3422,7 +3424,7 @@ function generateRandomTimetable(appendMode = false) {
         destNorm = normalizeStationName(destName);
       }
 
-      const selectedCircularLaps = isCircular && circularPattern === "multi_lap"
+      const selectedCircularLaps = isCircular && ["multi_lap", "multi_lap_to_dest"].includes(circularPattern)
         ? circularLapsMin + Math.floor(Math.random() * (circularLapsMax - circularLapsMin + 1))
         : 1;
       let routeStations = [];
@@ -3447,6 +3449,24 @@ function generateRandomTimetable(appendMode = false) {
         if (circularPattern === "multi_lap" && stationsPerLap > 0) {
           const oneLapStations = routeStations.slice(1);
           for (let lap = 1; lap < selectedCircularLaps; lap++) routeStations.push(...oneLapStations);
+        } else if (circularPattern === "multi_lap_to_dest" && stationsPerLap > 0) {
+          if (destNorm === originNorm) { skippedOdCount++; return; }
+          const lapStations = [];
+          let lapCursor = (oIdx + step) % len;
+          for (let i = 0; i < len; i++) {
+            lapStations.push(candidateChain[lapCursor]);
+            lapCursor = (lapCursor + step + len) % len;
+          }
+          routeStations = [candidateChain[oIdx]];
+          for (let lap = 0; lap < selectedCircularLaps; lap++) routeStations.push(...lapStations);
+          let exitCursor = (oIdx + step + len) % len;
+          let exitGuard = 0;
+          while (exitGuard++ < len && normalizeStationName(candidateChain[exitCursor].name) !== destNorm) {
+            routeStations.push(candidateChain[exitCursor]);
+            exitCursor = (exitCursor + step + len) % len;
+          }
+          if (normalizeStationName(candidateChain[exitCursor].name) !== destNorm) { skippedOdCount++; return; }
+          routeStations.push(candidateChain[exitCursor]);
         }
       } else {
         routeStations = getCachedStationPath(originName, destName);
@@ -3679,7 +3699,7 @@ function generateRandomTimetable(appendMode = false) {
         destination: builtStops[builtStops.length - 1].name,
         ...(isCircular ? {
           circular: true,
-          ...(["one_lap", "multi_lap"].includes(circularPattern) ? {
+          ...(["one_lap", "multi_lap", "multi_lap_to_dest"].includes(circularPattern) ? {
             finiteCircularRoute: true,
             circularLaps: selectedCircularLaps,
             circularLapStationCount: Math.max(1, builtStops.length > 1 ? Math.ceil((builtStops.length - 1) / selectedCircularLaps) : 1)
