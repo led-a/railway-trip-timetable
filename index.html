@@ -1529,7 +1529,12 @@ td input[data-field="name"] {
               <select id="gen-circular-pattern">
                 <option value="one_lap">1周運転（始発駅＝終着駅で1周）</option>
                 <option value="to_dest">終着駅まで周回（入出庫・区間運転対応）</option>
+                <option value="multi_lap">指定回数周回（始発駅に戻る）</option>
               </select>
+            </div>
+            <div class="form-group" id="gen-circular-laps-group">
+              <label for="gen-circular-laps">周回回数（指定回数周回時）</label>
+              <input type="number" id="gen-circular-laps" min="1" max="20" step="1" value="2">
             </div>
           </div>
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--text-main);cursor:pointer;">
@@ -1540,7 +1545,8 @@ td input[data-field="name"] {
             <ul>
               <li><strong>駅マスタの登録方法：</strong>最初と最後に同じ駅を2回登録する必要はありません（例：<code>東京 → 神田 → … → 有楽町</code> のように1周分の駅を順に並べてください）。※最後の駅〜最初の駅の区間時間は自動補完されます。</li>
               <li><strong>1周運転（例：大崎発・大崎行）：</strong>「1周運転」を選ぶと、その種別の始発駅リストで選ばれた駅から全駅を1周して同じ駅へ戻るダイヤを生成します。</li>
-              <li><strong>入出庫系統（例：大崎発・池袋行）：</strong>「終着駅まで周回」を選び、始発駅に <code>大崎</code>、終着駅に <code>池袋</code>（または <code>大崎</code>）を設定すると指定方向へ周回して終着駅まで運転します。</li>
+              <li><strong>入出庫系統（例：大崎発・池袋行）：</strong>「終着駅まで周回」を選び、始発駅に <code>大崎</code>、終着駅に <code>池袋</code> を設定すると指定方向へ周回して終着駅まで運転します。</li>
+              <li><strong>指定回数周回：</strong>始発駅から指定回数だけ周回し、最後は始発駅に戻ります。周回回数は1〜20回で指定できます。</li>
             </ul>
           </div>
         </div>
@@ -2264,6 +2270,7 @@ function captureUiOptionsFromDom() {
     circularMode: Boolean(document.getElementById("gen-circular-mode")?.checked),
     circularDirection: document.getElementById("gen-circular-direction")?.value || "forward",
     circularPattern: document.getElementById("gen-circular-pattern")?.value || "one_lap",
+    circularLaps: Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps")?.value) || 2))),
     circularSyncLine: Boolean(document.getElementById("gen-circular-sync-line")?.checked ?? true),
     departureMode: document.getElementById("gen-departure-mode")?.value || "equal",
     departureCycle: document.getElementById("gen-departure-cycle")?.value || "10,10,20,20",
@@ -2298,6 +2305,7 @@ function applyUiOptionsToDom(opts) {
   setChk("gen-circular-mode", opts.circularMode);
   setVal("gen-circular-direction", opts.circularDirection);
   setVal("gen-circular-pattern", opts.circularPattern);
+  setVal("gen-circular-laps", opts.circularLaps);
   setChk("gen-circular-sync-line", opts.circularSyncLine !== false);
   setVal("gen-departure-mode", opts.departureMode);
   setVal("gen-departure-cycle", opts.departureCycle);
@@ -3204,6 +3212,7 @@ function generateRandomTimetable(appendMode = false) {
   const isCircular = Boolean(document.getElementById("gen-circular-mode")?.checked);
   const circularDir = document.getElementById("gen-circular-direction")?.value || "forward";
   const circularPattern = document.getElementById("gen-circular-pattern")?.value || "one_lap";
+  const circularLaps = Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps")?.value) || 2)));
   const circularSyncLine = Boolean(document.getElementById("gen-circular-sync-line")?.checked);
 
   const allocMode = document.getElementById("gen-type-alloc-mode").value;
@@ -3372,7 +3381,7 @@ function generateRandomTimetable(appendMode = false) {
       if (chosenInitialPattern?.destination) {
         destName = cleanStationName(chosenInitialPattern.destination);
         destNorm = normalizeStationName(destName);
-      } else if (isCircular && circularPattern === "one_lap") {
+      } else if (isCircular && (circularPattern === "one_lap" || circularPattern === "multi_lap")) {
         destName = originName;
         destNorm = originNorm;
       } else {
@@ -3407,6 +3416,12 @@ function generateRandomTimetable(appendMode = false) {
           routeStations.push(candidateChain[cursor]);
           if (normalizeStationName(candidateChain[cursor].name) === destNorm) break;
           cursor = (cursor + step + len) % len;
+        }
+        if (circularPattern === "multi_lap" && routeStations.length > 1) {
+          const oneLapStations = routeStations.slice(1);
+          for (let lap = 1; lap < circularLaps; lap++) {
+            routeStations.push(...oneLapStations);
+          }
         }
       } else {
         routeStations = getCachedStationPath(originName, destName);
@@ -6341,6 +6356,7 @@ document.getElementById("tcc-list").addEventListener("click", (e) => {
   "gen-circular-mode",
   "gen-circular-direction",
   "gen-circular-pattern",
+  "gen-circular-laps",
   "gen-circular-sync-line",
   "gen-departure-mode",
   "gen-departure-cycle",
