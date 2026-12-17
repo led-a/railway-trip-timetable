@@ -3262,7 +3262,6 @@ function generateRandomTimetable(appendMode = false) {
     }
     return stationPathCache.get(key);
   };
-  const circularStationChain = getConnectedStationsForTargets(generationTargets);
   const trainTypeById = new Map(appData.trainTypes.map(type => [type.id, type]));
   const lineById = new Map(appData.lines.map(line => [line.id, line]));
   const typeChangeCandidatesByStation = new Map();
@@ -3281,6 +3280,12 @@ function generateRandomTimetable(appendMode = false) {
       return [normalizeStationName(clean), { ...st, name: clean, lineId: line.id, lineName: line.name }];
     });
   })).values()];
+  // 接続済みの環状駅列を優先し、環状線として連結できない単一路線でも
+  // 選択された方面の駅順を使って同一駅発着の一周経路を作れるようにする。
+  const connectedCircularChain = getConnectedStationsForTargets(generationTargets);
+  const circularStationChain = connectedCircularChain.length >= 2
+    ? connectedCircularChain
+    : fullConnectedPath;
   if (fullConnectedPath.length < 2) {
     statusEl.classList.add("status-warn");
     statusEl.textContent = "選択した路線・方面が一方向につながっていません。同じ列車が走る路線と方面だけを組み合わせてください。逆方向は別の路線セットとして生成してください。";
