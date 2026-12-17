@@ -3682,7 +3682,7 @@ function generateRandomTimetable(appendMode = false) {
           ...(circularPattern === "multi_lap" ? {
             finiteCircularRoute: true,
             circularLaps: selectedCircularLaps,
-            circularLapStationCount: Math.max(1, routeStations.length > 1 ? Math.floor((routeStations.length - 1) / selectedCircularLaps) : 1)
+            circularLapStationCount: Math.max(1, builtStops.length > 1 ? Math.ceil((builtStops.length - 1) / selectedCircularLaps) : 1)
           } : {}),
           loopDurationSeconds: loopDur
         } : {}),
@@ -6386,7 +6386,7 @@ document.getElementById("tcc-list").addEventListener("click", (e) => {
   "gen-circular-mode",
   "gen-circular-direction",
   "gen-circular-pattern",
-  "gen-circular-laps",
+  "gen-circular-laps-min", "gen-circular-laps-max",
   "gen-circular-sync-line",
   "gen-departure-mode",
   "gen-departure-cycle",
