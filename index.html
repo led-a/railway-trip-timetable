@@ -3750,15 +3750,11 @@ function generateRandomTimetable(appendMode = false) {
       // 環状列車は長時間走り続ける編成を生成しない。
       // 1～3時台に到達する列車も、列車単位で生成対象から除外する。
       if (isCircularTrain) {
-        const exceedsReasonableDuration = loopDur > 4 * 60 * 60;
+        // 周回時間の長さでは除外しない。1～3時の運休時間帯に入るかだけを判定する。
         const entersForbiddenHours = absoluteStopTimes.some((absoluteSec) => {
           const hourOfDay = Math.floor(((absoluteSec % 86400) + 86400) % 86400 / 3600);
           return hourOfDay >= 1 && hourOfDay <= 3;
         });
-        if (exceedsReasonableDuration) {
-          skippedDurationCount++;
-          return;
-        }
         if (entersForbiddenHours) {
           skippedServiceHoursCount++;
           return;
@@ -3841,10 +3837,9 @@ function generateRandomTimetable(appendMode = false) {
     statusEl.classList.add("status-warn");
     msg += `\n※駅経路を構成できなかった ${skippedOdCount} 本はスキップされました。`;
   }
-  if (skippedDurationCount > 0 || skippedServiceHoursCount > 0) {
+  if (skippedServiceHoursCount > 0) {
     statusEl.classList.add("status-warn");
-    if (skippedDurationCount > 0) msg += `\n※運転時間が4時間を超えた ${skippedDurationCount} 本はスキップされました。`;
-    if (skippedServiceHoursCount > 0) msg += `\n※1～3時の運休時間帯に入る ${skippedServiceHoursCount} 本はスキップされました。`;
+    msg += `\n※1～3時の運休時間帯に入る ${skippedServiceHoursCount} 本はスキップされました。`;
   }
   if (totalTemporaryPlanned > 0) {
     const temporaryDetails = targetTrainTypes
