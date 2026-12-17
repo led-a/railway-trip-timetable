@@ -1533,8 +1533,12 @@ td input[data-field="name"] {
               </select>
             </div>
             <div class="form-group" id="gen-circular-laps-group">
-              <label for="gen-circular-laps">周回回数（指定回数周回時）</label>
-              <input type="number" id="gen-circular-laps" min="1" max="20" step="1" value="2">
+              <label for="gen-circular-laps-min">周回数の範囲（指定回数周回時）</label>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="number" id="gen-circular-laps-min" min="1" max="20" step="1" value="2" aria-label="最小周回数">
+                <span>～</span>
+                <input type="number" id="gen-circular-laps-max" min="1" max="20" step="1" value="4" aria-label="最大周回数">
+              </div>
             </div>
           </div>
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--text-main);cursor:pointer;">
@@ -2270,7 +2274,8 @@ function captureUiOptionsFromDom() {
     circularMode: Boolean(document.getElementById("gen-circular-mode")?.checked),
     circularDirection: document.getElementById("gen-circular-direction")?.value || "forward",
     circularPattern: document.getElementById("gen-circular-pattern")?.value || "one_lap",
-    circularLaps: Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps")?.value) || 2))),
+    circularLapsMin: Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-min")?.value) || 2))),
+    circularLapsMax: Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-max")?.value) || 4))),
     circularSyncLine: Boolean(document.getElementById("gen-circular-sync-line")?.checked ?? true),
     departureMode: document.getElementById("gen-departure-mode")?.value || "equal",
     departureCycle: document.getElementById("gen-departure-cycle")?.value || "10,10,20,20",
@@ -2305,7 +2310,8 @@ function applyUiOptionsToDom(opts) {
   setChk("gen-circular-mode", opts.circularMode);
   setVal("gen-circular-direction", opts.circularDirection);
   setVal("gen-circular-pattern", opts.circularPattern);
-  setVal("gen-circular-laps", opts.circularLaps);
+  setVal("gen-circular-laps-min", opts.circularLapsMin ?? opts.circularLaps ?? 2);
+  setVal("gen-circular-laps-max", opts.circularLapsMax ?? opts.circularLaps ?? 4);
   setChk("gen-circular-sync-line", opts.circularSyncLine !== false);
   setVal("gen-departure-mode", opts.departureMode);
   setVal("gen-departure-cycle", opts.departureCycle);
@@ -3099,22 +3105,35 @@ function alignAndSpaceTrainTimes(trains) {
   const step = Math.max(1, Number(document.getElementById("gen-time-granularity")?.value) || 15);
   const requestedGap = Math.max(0, Number(document.getElementById("gen-min-headway")?.value) || 0) * 60;
   const gap = Math.ceil(requestedGap / step) * step;
-  const ordered = [...trains].sort((a,b) => timeToSeconds(a.stops?.[0]?.departure || a.stops?.[0]?.arrival || "00:00:00") - timeToSeconds(b.stops?.[0]?.departure || b.stops?.[0]?.arrival || "00:00:00"));
-  let previousDeparture = -Infinity;
-  ordered.forEach(train => {
+  const byHour = new Map();
+  (trains || []).forEach((train) => {
     const first = train.stops?.[0];
     if (!first) return;
     const original = timeToSeconds(first.departure || first.arrival || "00:00:00");
-    let aligned = Math.round(original / step) * step;
-    if (Number.isFinite(previousDeparture)) aligned = Math.max(aligned, previousDeparture + gap);
-    aligned = Math.ceil(aligned / step) * step;
-    const delta = aligned - original;
-    train.stops.forEach(stop => ["arrival", "departure"].forEach(field => {
-      if (!stop[field]) return;
-      const sec = timeToSeconds(stop[field]) + delta;
-      stop[field] = secondsToHHMMSS(Math.round(sec / step) * step);
-    }));
-    previousDeparture = aligned;
+    const hourKey = Math.floor(original / 3600);
+    if (!byHour.has(hourKey)) byHour.set(hourKey, []);
+    byHour.get(hourKey).push({ train, original });
+  });
+  byHour.forEach((items, hourKey) => {
+    items.sort((a, b) => a.original - b.original);
+    const hourStart = hourKey * 3600;
+    const hourEnd = hourStart + 3599;
+    let previousDeparture = -Infinity;
+    items.forEach(({ train, original }) => {
+      const first = train.stops[0];
+      let aligned = Math.round(original / step) * step;
+      if (Number.isFinite(previousDeparture)) aligned = Math.max(aligned, previousDeparture + gap);
+      aligned = Math.ceil(aligned / step) * step;
+      // その時間帯の最後の列車を翌時間帯へ押し出さない。必要なら最小間隔を縮める。
+      aligned = Math.min(aligned, Math.floor(hourEnd / step) * step);
+      const delta = aligned - original;
+      train.stops.forEach(stop => ["arrival", "departure"].forEach(field => {
+        if (!stop[field]) return;
+        const sec = timeToSeconds(stop[field]) + delta;
+        stop[field] = secondsToHHMMSS(Math.round(sec / step) * step);
+      }));
+      previousDeparture = aligned;
+    });
   });
 }
 
@@ -3212,7 +3231,8 @@ function generateRandomTimetable(appendMode = false) {
   const isCircular = Boolean(document.getElementById("gen-circular-mode")?.checked);
   const circularDir = document.getElementById("gen-circular-direction")?.value || "forward";
   const circularPattern = document.getElementById("gen-circular-pattern")?.value || "one_lap";
-  const circularLaps = Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps")?.value) || 2)));
+  const circularLapsMin = Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-min")?.value) || 2)));
+  const circularLapsMax = Math.max(circularLapsMin, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-max")?.value) || 4)));
   const circularSyncLine = Boolean(document.getElementById("gen-circular-sync-line")?.checked);
 
   const allocMode = document.getElementById("gen-type-alloc-mode").value;
@@ -3378,10 +3398,13 @@ function generateRandomTimetable(appendMode = false) {
       let destName = originName;
       let destNorm = originNorm;
 
-      if (chosenInitialPattern?.destination) {
+      if (isCircular && (circularPattern === "one_lap" || circularPattern === "multi_lap")) {
+        destName = originName;
+        destNorm = originNorm;
+      } else if (chosenInitialPattern?.destination) {
         destName = cleanStationName(chosenInitialPattern.destination);
         destNorm = normalizeStationName(destName);
-      } else if (isCircular && (circularPattern === "one_lap" || circularPattern === "multi_lap")) {
+      } else if (isCircular && circularPattern === "one_lap") {
         destName = originName;
         destNorm = originNorm;
       } else {
@@ -3399,6 +3422,9 @@ function generateRandomTimetable(appendMode = false) {
         destNorm = normalizeStationName(destName);
       }
 
+      const selectedCircularLaps = isCircular && circularPattern === "multi_lap"
+        ? circularLapsMin + Math.floor(Math.random() * (circularLapsMax - circularLapsMin + 1))
+        : 1;
       let routeStations = [];
       let isReverseDirection = false;
       if (isCircular) {
@@ -3417,11 +3443,10 @@ function generateRandomTimetable(appendMode = false) {
           if (normalizeStationName(candidateChain[cursor].name) === destNorm) break;
           cursor = (cursor + step + len) % len;
         }
-        if (circularPattern === "multi_lap" && routeStations.length > 1) {
+        const stationsPerLap = routeStations.length - 1;
+        if (circularPattern === "multi_lap" && stationsPerLap > 0) {
           const oneLapStations = routeStations.slice(1);
-          for (let lap = 1; lap < circularLaps; lap++) {
-            routeStations.push(...oneLapStations);
-          }
+          for (let lap = 1; lap < selectedCircularLaps; lap++) routeStations.push(...oneLapStations);
         }
       } else {
         routeStations = getCachedStationPath(originName, destName);
@@ -3654,6 +3679,11 @@ function generateRandomTimetable(appendMode = false) {
         destination: builtStops[builtStops.length - 1].name,
         ...(isCircular ? {
           circular: true,
+          ...(circularPattern === "multi_lap" ? {
+            finiteCircularRoute: true,
+            circularLaps: selectedCircularLaps,
+            circularLapStationCount: Math.max(1, routeStations.length > 1 ? Math.floor((routeStations.length - 1) / selectedCircularLaps) : 1)
+          } : {}),
           loopDurationSeconds: loopDur
         } : {}),
         note: "",
