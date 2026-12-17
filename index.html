@@ -3365,7 +3365,11 @@ function generateRandomTimetable(appendMode = false) {
       [trainPlanTypeIds[i], trainPlanTypeIds[j]] = [trainPlanTypeIds[j], trainPlanTypeIds[i]];
     }
 
-    const depSeconds = generateDepartureSecondsForHour(trainPlanTypeIds);
+    // 環状運転では種別ごとに時刻を固めず、全列車を時間帯内に均等配置する。
+    // これにより各駅間の通過本数の偏りを抑える（種別配分そのものは変更しない）。
+    const depSeconds = isCircular
+      ? makeSpacedSeconds(trainPlanTypeIds.length, "equal", parseDepartureCycleSeconds())
+      : generateDepartureSecondsForHour(trainPlanTypeIds);
 
     const temporaryRemainingByType = new Map(temporaryCountsByType);
     trainPlanTypeIds.forEach((initialTypeId, idx) => {
@@ -3584,6 +3588,7 @@ function generateRandomTimetable(appendMode = false) {
       let currentSec = startSec;
       let cumulativeDist = 0;
       const builtStops = [];
+      const absoluteStopTimes = [];
 
       for (let rIdx = 0; rIdx < stopDecisions.length; rIdx++) {
         const dec = stopDecisions[rIdx];
@@ -3651,6 +3656,7 @@ function generateRandomTimetable(appendMode = false) {
           ? normalizeTunnelRatio(st.tunnelRatio, getDefaultTunnelRatio(stopScenery))
           : null;
 
+        absoluteStopTimes.push(currentSec);
         builtStops.push({
           name: cleanStationName(st.name),
           lineId: st.lineId,
@@ -3679,6 +3685,21 @@ function generateRandomTimetable(appendMode = false) {
       trainSeqNum += 2;
 
       const loopDur = Math.max(60, currentSec - startSec);
+
+      // 環状列車は長時間走り続ける編成を生成しない。
+      // 1～3時台に到達する列車も、列車単位で生成対象から除外する。
+      if (isCircular) {
+        const exceedsReasonableDuration = loopDur > 4 * 60 * 60;
+        const entersForbiddenHours = absoluteStopTimes.some((absoluteSec) => {
+          const hourOfDay = Math.floor(((absoluteSec % 86400) + 86400) % 86400 / 3600);
+          return hourOfDay >= 1 && hourOfDay <= 3;
+        });
+        if (exceedsReasonableDuration || entersForbiddenHours) {
+          skippedOdCount++;
+          return;
+        }
+      }
+
       if (isCircular && loopDur > maxLoopDurationSec) {
         maxLoopDurationSec = loopDur;
       }
