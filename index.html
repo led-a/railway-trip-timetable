@@ -3450,7 +3450,6 @@ function generateRandomTimetable(appendMode = false) {
           const oneLapStations = routeStations.slice(1);
           for (let lap = 1; lap < selectedCircularLaps; lap++) routeStations.push(...oneLapStations);
         } else if (circularPattern === "multi_lap_to_dest" && stationsPerLap > 0) {
-          if (destNorm === originNorm) { skippedOdCount++; return; }
           const lapStations = [];
           let lapCursor = (oIdx + step) % len;
           for (let i = 0; i < len; i++) {
