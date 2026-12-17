@@ -3519,28 +3519,9 @@ function generateRandomTimetable(appendMode = false) {
           if (normalizeStationName(candidateChain[cursor].name) === destNorm) break;
           cursor = (cursor + step + len) % len;
         }
-        const stationsPerLap = routeStations.length - 1;
-        if (circularPattern === "multi_lap" && stationsPerLap > 0) {
-          const oneLapStations = routeStations.slice(1);
-          for (let lap = 1; lap < selectedCircularLaps; lap++) routeStations.push(...oneLapStations);
-        } else if (circularPattern === "multi_lap_to_dest" && stationsPerLap > 0) {
-          const lapStations = [];
-          let lapCursor = (oIdx + step) % len;
-          for (let i = 0; i < len; i++) {
-            lapStations.push(candidateChain[lapCursor]);
-            lapCursor = (lapCursor + step + len) % len;
-          }
-          routeStations = [candidateChain[oIdx]];
-          for (let lap = 0; lap < selectedCircularLaps; lap++) routeStations.push(...lapStations);
-          let exitCursor = (oIdx + step + len) % len;
-          let exitGuard = 0;
-          while (exitGuard++ < len && normalizeStationName(candidateChain[exitCursor].name) !== destNorm) {
-            routeStations.push(candidateChain[exitCursor]);
-            exitCursor = (exitCursor + step + len) % len;
-          }
-          if (normalizeStationName(candidateChain[exitCursor].name) !== destNorm) { skippedOdCount++; return; }
-          routeStations.push(candidateChain[exitCursor]);
-        }
+        // 時刻表データには周回経路を1周分だけ格納する。
+        // 実際の周回数は circularLaps に保持し、同じ駅列をJSON内で何度も重複させない。
+        // 複数周後の行先は列車情報の destination に「環状運転（行先行き）」として表す。
       } else {
         routeStations = getCachedStationPath(originName, destName);
         if (routeStations.length < 2) {
@@ -3786,7 +3767,9 @@ function generateRandomTimetable(appendMode = false) {
         vehicleType: initialTypeObj.vehicleType || inferVehicleTypeForType(initialTypeObj.name),
         ...(appliedTypeChanges.length > 0 ? { typeChanges: appliedTypeChanges } : {}),
         origin: builtStops[0].name,
-        destination: builtStops[builtStops.length - 1].name,
+        destination: isCircularTrain && selectedCircularLaps > 1
+          ? "環状運転（行先行き）"
+          : builtStops[builtStops.length - 1].name,
         ...(isCircularTrain ? {
           circular: true,
           ...(["one_lap", "multi_lap", "multi_lap_to_dest"].includes(circularPattern) ? {
