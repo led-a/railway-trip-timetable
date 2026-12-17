@@ -3103,6 +3103,18 @@ function makeSpacedSeconds(count, mode, cycleSeconds) {
   return Array.from({ length: count }, (_, i) => Math.floor(i * 3600 / count));
 }
 
+function makeWeightedSpacedSeconds(weights) {
+  const total = weights.reduce((sum, value) => sum + Math.max(1, Number(value) || 1), 0);
+  if (!total) return [];
+  let cursor = 0;
+  return weights.map((weight) => {
+    const safeWeight = Math.max(1, Number(weight) || 1);
+    const second = Math.min(3599, Math.floor((cursor + safeWeight / 2) / total * 3600));
+    cursor += safeWeight;
+    return second;
+  });
+}
+
 function alignAndSpaceTrainTimes(trains) {
   const step = Math.max(1, Number(document.getElementById("gen-time-granularity")?.value) || 15);
   const requestedGap = Math.max(0, Number(document.getElementById("gen-min-headway")?.value) || 0) * 60;
@@ -3232,7 +3244,9 @@ function generateRandomTimetable(appendMode = false) {
 
   const isCircular = Boolean(document.getElementById("gen-circular-mode")?.checked);
   const circularDir = document.getElementById("gen-circular-direction")?.value || "forward";
-  const circularPattern = document.getElementById("gen-circular-pattern")?.value || "one_lap";
+  const selectedCircularPattern = document.getElementById("gen-circular-pattern")?.value || "one_lap";
+  // 環状運転では全駅間を必ず通る完全周回に統一する。
+  const circularPattern = ["multi_lap", "multi_lap_to_dest"].includes(selectedCircularPattern) ? "multi_lap" : "one_lap";
   const circularLapsMin = Math.max(1, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-min")?.value) || 2)));
   const circularLapsMax = Math.max(circularLapsMin, Math.min(20, Math.floor(Number(document.getElementById("gen-circular-laps-max")?.value) || 4)));
   const circularSyncLine = Boolean(document.getElementById("gen-circular-sync-line")?.checked);
@@ -3303,6 +3317,8 @@ function generateRandomTimetable(appendMode = false) {
   const plannedTemporaryByType = new Map();
   const generatedTemporaryByType = new Map();
   let skippedOdCount = 0;
+  let skippedServiceHoursCount = 0;
+  let skippedDurationCount = 0;
   const missingOdTypes = new Set();
   let maxLoopDurationSec = 0;
 
@@ -3370,10 +3386,48 @@ function generateRandomTimetable(appendMode = false) {
       [trainPlanTypeIds[i], trainPlanTypeIds[j]] = [trainPlanTypeIds[j], trainPlanTypeIds[i]];
     }
 
-    // 環状運転では種別ごとに時刻を固めず、全列車を時間帯内に均等配置する。
-    // これにより各駅間の通過本数の偏りを抑える（種別配分そのものは変更しない）。
+    // 環状運転では時間帯別本数を「各駅間の通過本数」として扱う。
+    // 周回数の合計が設定本数と一致するよう、種別ごとに周回数を割り当てる。
+    const circularLapsByPlanIndex = [];
+    if (isCircular) {
+      const grouped = new Map();
+      trainPlanTypeIds.forEach((typeId) => {
+        if (!grouped.has(typeId)) grouped.set(typeId, []);
+        grouped.get(typeId).push(typeId);
+      });
+      const circularPlan = [];
+      grouped.forEach((items, typeId) => {
+        let remaining = items.length;
+        while (remaining > 0) {
+          let laps = 1;
+          if (circularPattern === "multi_lap" && remaining >= circularLapsMin) {
+            const maxAllowed = Math.min(circularLapsMax, remaining);
+            const minAllowed = Math.min(circularLapsMin, maxAllowed);
+            laps = minAllowed + Math.floor(Math.random() * (maxAllowed - minAllowed + 1));
+            // 残数が最小周回数未満にならないよう、最後の割当を調整する。
+            if (remaining - laps > 0 && remaining - laps < circularLapsMin) {
+              laps = Math.max(minAllowed, remaining - Math.max(1, circularLapsMin));
+              laps = Math.min(maxAllowed, Math.max(1, laps));
+            }
+          }
+          circularPlan.push({ typeId, laps });
+          remaining -= laps;
+        }
+      });
+      for (let i = circularPlan.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [circularPlan[i], circularPlan[j]] = [circularPlan[j], circularPlan[i]];
+      }
+      trainPlanTypeIds.length = 0;
+      circularPlan.forEach((item, index) => {
+        trainPlanTypeIds.push(item.typeId);
+        circularLapsByPlanIndex[index] = item.laps;
+      });
+    }
+
+    // 複数周列車は周回数を重みとして配置し、各駅間の通過間隔を均す。
     const depSeconds = isCircular
-      ? makeSpacedSeconds(trainPlanTypeIds.length, "equal", parseDepartureCycleSeconds())
+      ? makeWeightedSpacedSeconds(circularLapsByPlanIndex)
       : generateDepartureSecondsForHour(trainPlanTypeIds);
 
     const temporaryRemainingByType = new Map(temporaryCountsByType);
@@ -3396,14 +3450,17 @@ function generateRandomTimetable(appendMode = false) {
         (item) => cleanStationName(item.station) && Number(item.weight) > 0
       );
 
-      if ((!chosenInitialPattern?.origin && validOrigins.length === 0) || (!chosenInitialPattern?.destination && (!isCircular || circularPattern === "to_dest" || circularPattern === "multi_lap_to_dest") && validDests.length === 0)) {
+      if (!isCircular && ((!chosenInitialPattern?.origin && validOrigins.length === 0) || (!chosenInitialPattern?.destination && validDests.length === 0))) {
         missingOdTypes.add(initialTypeObj.name);
         skippedOdCount++;
         return;
       }
 
-      const pickedOriginObj = chosenInitialPattern?.origin ? null : pickWeightedItem(validOrigins, "weight");
-      let originName = cleanStationName(chosenInitialPattern?.origin || pickedOriginObj?.station);
+      const circularOrigin = isCircular && circularStationChain.length >= 2
+        ? circularStationChain[Math.floor(Math.random() * circularStationChain.length)].name
+        : null;
+      const pickedOriginObj = chosenInitialPattern?.origin || isCircular ? null : pickWeightedItem(validOrigins, "weight");
+      let originName = cleanStationName(isCircular ? circularOrigin : (chosenInitialPattern?.origin || pickedOriginObj?.station));
       let originNorm = normalizeStationName(originName);
 
       let destName = originName;
@@ -3432,8 +3489,8 @@ function generateRandomTimetable(appendMode = false) {
       }
 
       if (!isCircular && destNorm === originNorm) isCircularTrain = true;
-      const selectedCircularLaps = isCircularTrain && ["multi_lap", "multi_lap_to_dest"].includes(circularPattern)
-        ? circularLapsMin + Math.floor(Math.random() * (circularLapsMax - circularLapsMin + 1))
+      const selectedCircularLaps = isCircularTrain
+        ? (circularLapsByPlanIndex[idx] || 1)
         : 1;
       let routeStations = [];
       let isReverseDirection = false;
@@ -3457,7 +3514,7 @@ function generateRandomTimetable(appendMode = false) {
         if (circularPattern === "multi_lap" && stationsPerLap > 0) {
           const oneLapStations = routeStations.slice(1);
           for (let lap = 1; lap < selectedCircularLaps; lap++) routeStations.push(...oneLapStations);
-        } else if (circularPattern === "multi_lap_to_dest" && stationsPerLap > 0) {
+        } else if (false && circularPattern === "multi_lap_to_dest" && stationsPerLap > 0) {
           const lapStations = [];
           let lapCursor = (oIdx + step) % len;
           for (let i = 0; i < len; i++) {
@@ -3698,8 +3755,12 @@ function generateRandomTimetable(appendMode = false) {
           const hourOfDay = Math.floor(((absoluteSec % 86400) + 86400) % 86400 / 3600);
           return hourOfDay >= 1 && hourOfDay <= 3;
         });
-        if (exceedsReasonableDuration || entersForbiddenHours) {
-          skippedOdCount++;
+        if (exceedsReasonableDuration) {
+          skippedDurationCount++;
+          return;
+        }
+        if (entersForbiddenHours) {
+          skippedServiceHoursCount++;
           return;
         }
       }
@@ -3778,7 +3839,12 @@ function generateRandomTimetable(appendMode = false) {
   }
   if (skippedOdCount > 0 && missingOdTypes.size === 0) {
     statusEl.classList.add("status-warn");
-    msg += `\n※始発駅・終着駅が駅マスタで見つからない、または同一駅のみだった ${skippedOdCount} 本はスキップされました。`;
+    msg += `\n※駅経路を構成できなかった ${skippedOdCount} 本はスキップされました。`;
+  }
+  if (skippedDurationCount > 0 || skippedServiceHoursCount > 0) {
+    statusEl.classList.add("status-warn");
+    if (skippedDurationCount > 0) msg += `\n※運転時間が4時間を超えた ${skippedDurationCount} 本はスキップされました。`;
+    if (skippedServiceHoursCount > 0) msg += `\n※1～3時の運休時間帯に入る ${skippedServiceHoursCount} 本はスキップされました。`;
   }
   if (totalTemporaryPlanned > 0) {
     const temporaryDetails = targetTrainTypes
