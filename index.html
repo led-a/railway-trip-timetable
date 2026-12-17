@@ -3626,6 +3626,7 @@ function generateRandomTimetable(appendMode = false) {
           }
         }
 
+        absoluteStopTimes.push(currentSec);
         if (!dec.isStop) continue;
 
         const stationTarget = generationTargets.find((value) => {
@@ -3656,7 +3657,6 @@ function generateRandomTimetable(appendMode = false) {
           ? normalizeTunnelRatio(st.tunnelRatio, getDefaultTunnelRatio(stopScenery))
           : null;
 
-        absoluteStopTimes.push(currentSec);
         builtStops.push({
           name: cleanStationName(st.name),
           lineId: st.lineId,
