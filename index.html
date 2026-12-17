@@ -3369,8 +3369,6 @@ function generateRandomTimetable(appendMode = false) {
       if (maximumCount <= 0) return;
       for (let k = 0; k < maximumCount; k++) trainPlanTypeIds.push(tt.id);
       temporaryCountsByType.set(tt.id, (temporaryCountsByType.get(tt.id) || 0) + maximumCount);
-      totalTemporaryPlanned += maximumCount;
-      plannedTemporaryByType.set(tt.id, (plannedTemporaryByType.get(tt.id) || 0) + maximumCount);
     };
 
     regularTrainTypes.forEach((tt) => {
@@ -3388,15 +3386,55 @@ function generateRandomTimetable(appendMode = false) {
       [trainPlanTypeIds[i], trainPlanTypeIds[j]] = [trainPlanTypeIds[j], trainPlanTypeIds[i]];
     }
 
-    // 周回数は列車ごとに独立して決定する。
-    // 時間帯別の列車本数・種別配分には一切手を加えず、
-    // 各列車が指定範囲（例：1～20周）からランダムに周回数を選ぶ。
-    const circularLapsByPlanIndex = isCircular
+    // 入力値は「その時間帯に必要な周回通過回数」として扱う。
+    // 複数周する列車は1本で複数回分を消費するため、周回数の合計が
+    // 時間帯別の設定値を超えない範囲で、生成する列車本数を決める。
+    const passageBudget = trainPlanTypeIds.length;
+    const originalTemporaryCounts = new Map(temporaryCountsByType);
+    let circularLapsByPlanIndex = isCircular
       ? trainPlanTypeIds.map(() => {
           if (!["multi_lap", "multi_lap_to_dest"].includes(circularPattern)) return 1;
           return circularLapsMin + Math.floor(Math.random() * (circularLapsMax - circularLapsMin + 1));
         })
-      : [];
+      : trainPlanTypeIds.map(() => 1);
+
+    if (isCircular && ["multi_lap", "multi_lap_to_dest"].includes(circularPattern)) {
+      const selectedIds = [];
+      const selectedLaps = [];
+      let usedPassages = 0;
+      trainPlanTypeIds.forEach((typeId, index) => {
+        const laps = circularLapsByPlanIndex[index];
+        if (usedPassages + laps > passageBudget) return;
+        selectedIds.push(typeId);
+        selectedLaps.push(laps);
+        usedPassages += laps;
+      });
+      trainPlanTypeIds.splice(0, trainPlanTypeIds.length, ...selectedIds);
+      circularLapsByPlanIndex = selectedLaps;
+
+      // 臨時列車の最大候補本数も、周回通過回数の予算に合わせて更新する。
+      temporaryCountsByType.clear();
+      originalTemporaryCounts.forEach((count, typeId) => {
+        const selectedCount = trainPlanTypeIds.filter((id) => id === typeId).length;
+        const retainedCount = Math.min(count, selectedCount);
+        if (retainedCount > 0) {
+          temporaryCountsByType.set(typeId, retainedCount);
+          totalTemporaryPlanned += retainedCount;
+          plannedTemporaryByType.set(typeId, (plannedTemporaryByType.get(typeId) || 0) + retainedCount);
+        }
+      });
+    } else {
+      originalTemporaryCounts.forEach((count, typeId) => {
+        const selectedCount = trainPlanTypeIds.filter((id) => id === typeId).length;
+        const retainedCount = Math.min(count, selectedCount);
+        if (retainedCount > 0) {
+          totalTemporaryPlanned += retainedCount;
+          plannedTemporaryByType.set(typeId, (plannedTemporaryByType.get(typeId) || 0) + retainedCount);
+        }
+      });
+    }
+
+    if (trainPlanTypeIds.length === 0) return;
 
     // 周回数を重みとして出発時刻を配置し、各駅間の通過間隔を均す。
     const depSeconds = isCircular
