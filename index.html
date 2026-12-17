@@ -3262,7 +3262,7 @@ function generateRandomTimetable(appendMode = false) {
     }
     return stationPathCache.get(key);
   };
-  const circularStationChain = isCircular ? getConnectedStationsForTargets(generationTargets) : [];
+  const circularStationChain = getConnectedStationsForTargets(generationTargets);
   const trainTypeById = new Map(appData.trainTypes.map(type => [type.id, type]));
   const lineById = new Map(appData.lines.map(line => [line.id, line]));
   const typeChangeCandidatesByStation = new Map();
@@ -3403,37 +3403,41 @@ function generateRandomTimetable(appendMode = false) {
 
       let destName = originName;
       let destNorm = originNorm;
+      let isCircularTrain = isCircular;
 
-      if (isCircular && (circularPattern === "one_lap" || circularPattern === "multi_lap")) {
+      if (isCircularTrain && (circularPattern === "one_lap" || circularPattern === "multi_lap")) {
         destName = originName;
         destNorm = originNorm;
       } else if (chosenInitialPattern?.destination) {
         destName = cleanStationName(chosenInitialPattern.destination);
         destNorm = normalizeStationName(destName);
-      } else if (isCircular && circularPattern === "one_lap") {
+      } else if (isCircularTrain && circularPattern === "one_lap") {
         destName = originName;
         destNorm = originNorm;
       } else {
         let destCandidates = validDests;
         if (!isCircular) {
           const nonSameDests = validDests.filter((d) => normalizeStationName(d.station) !== originNorm);
+          // 同一駅発着しか設定されていない場合は、環状列車として生成する。
           if (nonSameDests.length === 0) {
-            skippedOdCount++;
-            return;
+            destCandidates = validDests;
+            isCircularTrain = true;
+          } else {
+            destCandidates = nonSameDests;
           }
-          destCandidates = nonSameDests;
         }
         const pickedDestObj = pickWeightedItem(destCandidates, "weight");
         destName = cleanStationName(pickedDestObj.station);
         destNorm = normalizeStationName(destName);
+        if (!isCircular && destNorm === originNorm) isCircularTrain = true;
       }
 
-      const selectedCircularLaps = isCircular && ["multi_lap", "multi_lap_to_dest"].includes(circularPattern)
+      const selectedCircularLaps = isCircularTrain && ["multi_lap", "multi_lap_to_dest"].includes(circularPattern)
         ? circularLapsMin + Math.floor(Math.random() * (circularLapsMax - circularLapsMin + 1))
         : 1;
       let routeStations = [];
       let isReverseDirection = false;
-      if (isCircular) {
+      if (isCircularTrain) {
         const candidateChain = circularStationChain;
         let oIdx = candidateChain.findIndex(st => normalizeStationName(st.name) === originNorm);
         let dIdx = candidateChain.findIndex(st => normalizeStationName(st.name) === destNorm);
@@ -3688,7 +3692,7 @@ function generateRandomTimetable(appendMode = false) {
 
       // 環状列車は長時間走り続ける編成を生成しない。
       // 1～3時台に到達する列車も、列車単位で生成対象から除外する。
-      if (isCircular) {
+      if (isCircularTrain) {
         const exceedsReasonableDuration = loopDur > 4 * 60 * 60;
         const entersForbiddenHours = absoluteStopTimes.some((absoluteSec) => {
           const hourOfDay = Math.floor(((absoluteSec % 86400) + 86400) % 86400 / 3600);
@@ -3700,7 +3704,7 @@ function generateRandomTimetable(appendMode = false) {
         }
       }
 
-      if (isCircular && loopDur > maxLoopDurationSec) {
+      if (isCircularTrain && loopDur > maxLoopDurationSec) {
         maxLoopDurationSec = loopDur;
       }
 
@@ -3717,7 +3721,7 @@ function generateRandomTimetable(appendMode = false) {
         ...(appliedTypeChanges.length > 0 ? { typeChanges: appliedTypeChanges } : {}),
         origin: builtStops[0].name,
         destination: builtStops[builtStops.length - 1].name,
-        ...(isCircular ? {
+        ...(isCircularTrain ? {
           circular: true,
           ...(["one_lap", "multi_lap", "multi_lap_to_dest"].includes(circularPattern) ? {
             finiteCircularRoute: true,
