@@ -3512,30 +3512,26 @@ function generateRandomTimetable(appendMode = false) {
         isReverseDirection = step < 0;
         const len = candidateChain.length;
         routeStations.push(candidateChain[oIdx]);
-        const storeOneLapOnly =
-          ["one_lap", "multi_lap"].includes(circularPattern) ||
-          (circularPattern === "multi_lap_to_dest" && selectedCircularLaps > 1);
-
-        if (storeOneLapOnly) {
-          // 始発駅から次に始発駅へ戻る直前までを格納する。
-          // 始発駅自身は先頭に一度だけ置き、末尾に重複させない。
-          let cursor = (oIdx + step + len) % len;
-          for (let i = 1; i < len; i++) {
-            routeStations.push(candidateChain[cursor]);
-            cursor = (cursor + step + len) % len;
-          }
-        } else {
-          // 1周未満で指定行先へ向かう場合は、始発駅から行先までを格納する。
-          let cursor = (oIdx + step + len) % len;
-          let guard = 0;
-          while (guard++ < len) {
-            routeStations.push(candidateChain[cursor]);
-            if (normalizeStationName(candidateChain[cursor].name) === destNorm) break;
-            cursor = (cursor + step + len) % len;
+        let cursor = (oIdx + step + len) % len;
+        let guard = 0;
+        while (guard++ <= len) {
+          routeStations.push(candidateChain[cursor]);
+          if (normalizeStationName(candidateChain[cursor].name) === destNorm) break;
+          cursor = (cursor + step + len) % len;
+        }
+        // 複数周してから行先へ向かう設定でも、駅列は環状線1周分だけにする。
+        if (circularPattern === "multi_lap_to_dest" && selectedCircularLaps > 1) {
+          routeStations = [candidateChain[oIdx]];
+          let lapCursor = (oIdx + step + len) % len;
+          for (let i = 0; i < len; i++) {
+            routeStations.push(candidateChain[lapCursor]);
+            lapCursor = (lapCursor + step + len) % len;
           }
         }
 
-        // 実際の周回数は circularLaps に保持し、駅列は1周分だけ格納する。
+        // 時刻表データには周回経路を1周分だけ格納する。
+        // 実際の周回数は circularLaps に保持し、同じ駅列をJSON内で何度も重複させない。
+        // 複数周後の行先は列車情報の destination に「環状運転（行先行き）」として表す。
       } else {
         routeStations = getCachedStationPath(originName, destName);
         if (routeStations.length < 2) {
